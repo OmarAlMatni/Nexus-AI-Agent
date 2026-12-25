@@ -1,0 +1,58 @@
+# One-command local stack: PostgreSQL + FastAPI backend + Next.js frontend.
+# Usage:
+#   docker compose up --build
+#   open http://127.0.0.1:3000  (demo login: demo@nexus.app / nexus12345)
+# Optional: put GEMINI_API_KEY and JWT_SECRET in a root .env file (compose reads it).
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: nexus
+      POSTGRES_PASSWORD: nexus
+      POSTGRES_DB: nexus
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nexus -d nexus"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://nexus:nexus@db:5432/nexus
+      JWT_SECRET: ${JWT_SECRET:-change-me-in-production}
+      JWT_EXPIRES_MINUTES: "10080"
+      AUTH_MODE: jwt
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash-lite}
+      LLM_MODE: auto
+      PROPOSAL_TTL_HOURS: "24"
+      MONITOR_ENABLED: "true"
+      MONITOR_HOUR_UTC: "6"
+      ENVIRONMENT: production
+      FRONTEND_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
+      AI_RATE_LIMIT_PER_MINUTE: "60"
+      LOG_LEVEL: INFO
+    ports:
+      - "127.0.0.1:8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        # URL the browser uses to reach the API. Change for a remote deployment.
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://127.0.0.1:8000}
+    ports:
+      - "127.0.0.1:3000:3000"
+    depends_on:
+      - backend
+
+volumes:
+  pgdata:

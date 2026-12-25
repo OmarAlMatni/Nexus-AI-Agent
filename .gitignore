@@ -1,0 +1,43 @@
+# dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# builds
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# environment and secrets
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# local data and logs
+*.log
+*.sqlite
+*.sqlite3
+.DS_Store
+Thumbs.db
+
+# test / coverage
+.coverage
+htmlcov/
+coverage.xml
+
+# editor
+.idea/
+.vscode/
+
+# local tool folders
+.freebuff/
+.cloud-attachments/

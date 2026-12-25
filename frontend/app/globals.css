@@ -1,0 +1,148 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  color-scheme: light;
+  --background: 245 246 251;
+  --surface: 255 255 255;
+  --surface-2: 241 243 249;
+  --surface-3: 229 234 244;
+  --border: 223 228 238;
+  --primary: 98 82 232;
+  --primary-hover: 84 68 220;
+  --primary-muted: 234 231 253;
+  --success: 7 125 94;
+  --warning: 161 98 7;
+  --danger: 205 52 52;
+  --info: 122 92 224;
+  --blue: 37 99 235;
+  --on-accent: 255 255 255;
+  --muted: 100 112 133;
+  --foreground: 20 27 45;
+  --glow: 98 82 232;
+  --glow-opacity: 0.07;
+  --shadow-card: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.05);
+  --shadow-pop: 0 24px 56px rgba(16, 24, 40, 0.16), 0 4px 12px rgba(16, 24, 40, 0.06);
+}
+
+.dark {
+  color-scheme: dark;
+  --background: 11 14 22;
+  --surface: 18 23 35;
+  --surface-2: 26 32 48;
+  --surface-3: 38 47 68;
+  --border: 38 47 67;
+  --primary: 124 108 255;
+  --primary-hover: 143 130 255;
+  --primary-muted: 42 39 80;
+  --success: 32 201 151;
+  --warning: 245 181 68;
+  --danger: 240 101 101;
+  --info: 167 139 250;
+  --blue: 96 165 250;
+  --on-accent: 15 14 30;
+  --muted: 142 152 172;
+  --foreground: 233 237 246;
+  --glow: 124 108 255;
+  --glow-opacity: 0.1;
+  --shadow-card: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 10px 28px rgba(0, 0, 0, 0.28);
+  --shadow-pop: 0 24px 60px rgba(0, 0, 0, 0.55), 0 4px 14px rgba(0, 0, 0, 0.35);
+}
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  @apply bg-background text-foreground antialiased;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  background-image: radial-gradient(1100px 560px at 88% -12%, rgb(var(--glow) / var(--glow-opacity)), transparent 62%);
+  background-attachment: fixed;
+  transition: background-color 200ms ease, color 200ms ease;
+}
+
+::selection {
+  background: rgb(var(--primary) / 0.28);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--surface-3)) transparent;
+}
+*::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgb(var(--surface-3));
+  border-radius: 8px;
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgb(var(--muted) / 0.5);
+}
+
+:focus-visible {
+  outline: 2px solid rgb(var(--primary));
+  outline-offset: 2px;
+}
+
+@layer components {
+  .input {
+    @apply w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-foreground shadow-sm placeholder:text-muted/70 transition-colors focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:cursor-not-allowed disabled:opacity-60;
+  }
+  .label {
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted;
+  }
+  .md {
+    @apply text-sm leading-relaxed text-foreground/90;
+  }
+  .md p {
+    @apply mb-2.5 last:mb-0;
+  }
+  .md h1,
+  .md h2,
+  .md h3 {
+    @apply mb-2 mt-3 font-semibold text-foreground first:mt-0;
+  }
+  .md h2 {
+    @apply text-base;
+  }
+  .md h3 {
+    @apply text-sm;
+  }
+  .md ul {
+    @apply mb-2.5 list-disc space-y-1 pl-5;
+  }
+  .md ol {
+    @apply mb-2.5 list-decimal space-y-1 pl-5;
+  }
+  .md li > ul,
+  .md li > ol {
+    @apply mb-0 mt-1;
+  }
+  .md strong {
+    @apply font-semibold text-foreground;
+  }
+  .md code {
+    @apply rounded bg-surface-2 px-1.5 py-0.5 font-mono text-[0.8em] text-foreground;
+  }
+  .md em {
+    @apply text-muted;
+  }
+  .md a {
+    @apply text-primary underline underline-offset-2;
+  }
+  .md blockquote {
+    @apply border-l-2 border-border pl-3 text-muted;
+  }
+  .md table {
+    @apply my-2 w-full border-collapse text-left text-xs;
+  }
+  .md th,
+  .md td {
+    @apply border-b border-border px-2 py-1.5;
+  }
+}
