@@ -158,6 +158,7 @@ def _persist_run(
         run.status = status
         run.intent = state.get("intent") or run.intent
         run.mode = state.get("mode") or run.mode
+        run.grounding = state.get("grounding") or "offline"
         run.plan = state.get("plan") or {}
         run.tool_calls = state.get("tool_calls") or []
         run.tool_results = state.get("tool_results") or []

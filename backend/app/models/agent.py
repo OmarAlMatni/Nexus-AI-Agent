@@ -97,6 +97,9 @@ class AgentRun(TimestampMixin, Base):
     # running | completed | awaiting_approval | failed
     intent: Mapped[str | None] = mapped_column(String(32), nullable=True)
     mode: Mapped[str] = mapped_column(String(24), nullable=False, default="offline")  # llm | offline | offline_fallback
+    grounding: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="offline", server_default="offline"
+    )  # passed | fallback | offline
     model: Mapped[str | None] = mapped_column(String(64), nullable=True)
     plan: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
     tool_calls: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False, default=list)

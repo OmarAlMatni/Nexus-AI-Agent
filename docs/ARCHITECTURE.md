@@ -57,7 +57,7 @@ All primary keys are UUID (`gen_random_uuid()`). All business tables have `creat
 | `monitor_alerts` | id, workspace_id, project_id, finding_key, category, severity, message, status (open/resolved), last_seen_at | unique(project_id, finding_key, status_open flag) |
 | `agent_conversations` | id, workspace_id, user_id, project_id, title | index(workspace_id, user_id) |
 | `agent_messages` | id, conversation_id, role, content, events (jsonb) | index(conversation_id, created_at) |
-| `agent_runs` | id, workspace_id, user_id, conversation_id, status, intent, mode (llm/offline), plan, tool_calls, tool_results, risk_findings, final_response, error, started_at, finished_at | index(conversation_id) |
+| `agent_runs` | id, workspace_id, user_id, conversation_id, status, intent, mode (llm/offline), grounding (passed/fallback/offline), plan, tool_calls, tool_results, risk_findings, final_response, error, started_at, finished_at | index(conversation_id) |
 | `agent_proposals` | id, workspace_id, project_id, run_id, conversation_id, created_by, action_type, tool_name, arguments (jsonb), current_values, proposed_values, explanation, status (pending/approved/rejected/executed/failed/expired/stale), idempotency_key (unique), decided_by, decided_at, expires_at, expected_updated_at, executed_at, result, error | index(workspace_id, status) |
 | `audit_logs` | id, workspace_id, actor_id, action, entity_type, entity_id, metadata (jsonb) | index(workspace_id, created_at) |
 | `agent_memory` | id, workspace_id, user_id, project_id, kind (preference/decision/project_context), content, source | index(workspace_id, project_id) |
@@ -267,6 +267,67 @@ fails at runtime, the run falls back to the same rule-based logic, is recorded a
 `offline_fallback`, and the UI shows a warning. Offline runs are flagged in
 `agent_runs.mode` and in the UI, so they are never presented as LLM output.
 
+### Grounding validator (Phase 1a)
+
+The grounding validator checks LLM prose before it is streamed, stored as the run's
+`final_response`, or returned in the `done` event. It does not change the approval or
+write path. The code is in `app/agents/grounding.py` and is made of pure functions.
+
+**Evidence corpus per run.** For each run the validator serializes three sources:
+all tool results (`tool_results`), the deterministic risk findings (`risk_findings`)
+and the proposal payloads (`proposed_actions`). JSON serialization uses string
+fallbacks for dates, so the corpus is a plain data tree.
+
+**Allowed sets.** The validator derives these sets from the corpus:
+
+* **Numbers:** every number in the corpus (numeric fields and numbers inside strings),
+  plus the length of every list in the corpus, plus system constants
+  (`PROPOSAL_TTL_HOURS`). Date parts are handled as dates, not as standalone numbers.
+* **Names and titles:** member names, project names and task titles found in the
+  corpus (`name`, `title`, `assignee`, `project_name` and related fields, plus quoted
+  titles inside finding evidence).
+* **Dates:** every date in the corpus. Dates are normalized by calendar day, so
+  "December 29" matches `2026-12-29` when the year is omitted. A date with an explicit
+  year must match the full date.
+
+**What the check extracts from the prose.** After the LLM composes the complete
+answer, the validator extracts every number, every date (ISO and month-name forms) and
+every quoted name/title from the prose. Each one must be in an allowed set. Quoted
+spans that are only a date or a number are checked as dates or numbers. Matching of
+names and titles is exact after case and whitespace normalization.
+
+**Decision (fail-closed):**
+
+| Condition | Result |
+|---|---|
+| All extracted numbers, dates and quoted names/titles are allowed | Keep the prose verbatim; `agent_runs.grounding = passed` |
+| Any claim is missing from the evidence | Discard the prose; use the deterministic offline template; `grounding = fallback` |
+| Offline mode (no LLM, or `offline_fallback` template) | Skip validation; keep the template unchanged; `grounding = offline` |
+| Deterministic template paths (pending proposal, approval outcome, execution) | `grounding = offline` |
+
+The decision is stored in `agent_runs.grounding` and returned on the run API. The
+discarded prose is not streamed to the client and is not stored.
+
+**Failure caveat.** If any tool result has `ok=false` or empty `data`, the system
+appends a generated note that names those tools (for example
+`get_overdue_tasks (failed)` or `get_upcoming_deadlines (no data)`). A result counts
+as `no data` when `data` is empty or contains no records: every list is empty and
+every number is zero. This catches empty envelopes such as
+`{"tasks": [], "total": 0}` for a project with no tasks. The note is added to the
+final answer regardless of what the model text says, and is not part of the validated
+model prose.
+
+**Why fail-closed.** A prose answer is accepted whole or not at all. One unsupported
+number, date or quoted name means the entire paragraph is untrusted, because model
+prose can mix correct facts with invented ones. There is no partial acceptance and no
+attempt to edit the model text. The fallback template is deterministic and built only
+from tool results and risk findings, so it cannot invent facts. Unknown is treated as
+unsupported.
+
+**LLM seam.** `llm.set_chat_model()` injects a chat model and `llm.reset_chat_model()`
+removes it. The injected model bypasses `GEMINI_API_KEY` and `LLM_MODE`. Tests and
+Phase 1b replay evals use this seam to run the LLM path without a provider key.
+
 ## 5. Security
 
 * JWT HS256 access tokens (bcrypt password hashes). Secrets only in backend env.
@@ -292,10 +353,11 @@ fails at runtime, the run falls back to the same rule-based logic, is recorded a
 
 ## 7. Testing and evaluation
 
-* Backend test suite (`backend/tests/`): 76 pytest tests against PostgreSQL covering auth,
+* Backend test suite (`backend/tests/`): 93 pytest tests against PostgreSQL covering auth,
   projects/tasks/dependencies/comments, workspace isolation, agent tools, the LangGraph
   approval flow (approve, reject, duplicate approve, expiry, failed execution, prompt
-  injection) and monitoring.
+  injection), monitoring and the Phase 1a grounding validator. The grounding tests use
+  pure functions and the `llm.set_chat_model()` seam, so they need no API key.
 * Agent evaluation benchmark (`backend/app/evals/run_eval.py`): 27 end-to-end scenarios
   (information, analytical, report, create/update actions, safety) that run through the
   HTTP API on a fresh workspace and check tool selection, tool execution, factual

@@ -18,7 +18,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
-from app.agents import llm, offline, prompts, responder, schemas
+from app.agents import grounding, llm, offline, prompts, responder, schemas
 from app.agents.state import AgentState
 from app.agents.tools import CreateTaskArgs, UpdateTaskArgs, READ_TOOL_SPECS, ToolContext, ToolError, get_tool_descriptions, run_read_tool
 from app.agents.tools import writes
@@ -567,52 +567,55 @@ def final_response(state: AgentState) -> dict[str, Any]:
     mode = state.get("mode", "offline")
     warnings = list(state.get("warnings", []))
 
+    def finish(text: str, grounding_status: str) -> dict[str, Any]:
+        streamed = _emit({**working, "events": events}, {"type": "token", "text": text})
+        return {"final_response": text, "events": streamed, "mode": mode, "grounding": grounding_status, "warnings": warnings}
+
+    def finish_offline(text: str) -> dict[str, Any]:
+        return finish(text, grounding.GROUNDING_OFFLINE)
+
     if approval and approval.get("decision") in ("expired", "rejected", "stale", "failed", "executed"):
         decision = approval.get("decision")
         if approval.get("outcome_message"):
-            text = str(approval["outcome_message"])
-        elif decision == "expired":
-            text = responder.compose_expiry_message(state)
-        elif decision == "stale":
-            text = responder.compose_stale_message(state)
-        elif decision == "failed":
-            text = responder.compose_failure_message(state)
-        elif decision == "executed":
-            text = responder.compose_execution_message(state)
-        else:
-            text = responder.compose_rejection_message(state)
-        events = _emit({**working, "events": events}, {"type": "token", "text": text})
-        return {"final_response": text, "events": events, "mode": mode, "warnings": warnings}
+            return finish_offline(str(approval["outcome_message"]))
+        if decision == "expired":
+            return finish_offline(responder.compose_expiry_message(state))
+        if decision == "stale":
+            return finish_offline(responder.compose_stale_message(state))
+        if decision == "failed":
+            return finish_offline(responder.compose_failure_message(state))
+        if decision == "executed":
+            return finish_offline(responder.compose_execution_message(state))
+        return finish_offline(responder.compose_rejection_message(state))
 
     if state.get("execution_results"):
-        text = responder.compose_execution_message(state)
-        events = _emit({**working, "events": events}, {"type": "token", "text": text})
-        return {"final_response": text, "events": events, "mode": mode, "warnings": warnings}
+        return finish_offline(responder.compose_execution_message(state))
 
     if state.get("intent") == "action":
-        text = responder.compose_pending_message(state)
-        events = _emit({**working, "events": events}, {"type": "token", "text": text})
-        return {"final_response": text, "events": events, "mode": mode, "warnings": warnings}
+        return finish_offline(responder.compose_pending_message(state))
 
     if llm.llm_enabled() and mode == "llm":
         try:
             pieces: list[str] = []
             for piece in llm.stream_text(prompts.FINAL_SYSTEM, _llm_final_prompt(state)):
                 pieces.append(piece)
-                events = _emit({**working, "events": events}, {"type": "token", "text": piece})
-            text = "".join(pieces).strip()
-            if not text:
+            prose = "".join(pieces).strip()
+            if not prose:
                 raise RuntimeError("Empty response from the AI provider")
-            return {"final_response": text, "events": events, "mode": "llm", "warnings": warnings}
+            # Grounding runs after the LLM composes the full answer. Only the
+            # grounded text (or the deterministic fallback) is sent and stored.
+            grounding_status, text = grounding.finalize_llm_response(prose, state)
+            if grounding_status == grounding.GROUNDING_FALLBACK:
+                logger.warning("Final response failed grounding validation. Used the deterministic template.")
+            return finish(text, grounding_status)
         except Exception as exc:
             logger.warning("Final response via LLM failed: %s", _short_error(exc))
             warnings.append(f"AI provider error while writing the response ({_short_error(exc)}). Used rule-based summary.")
             mode = "offline_fallback"
             events = _emit({**working, "events": events}, {"type": "warning", "message": warnings[-1]})
 
-    text = responder.compose_offline_response(state)
-    events = _emit({**working, "events": events}, {"type": "token", "text": text})
-    return {"final_response": text, "events": events, "mode": mode, "warnings": warnings}
+    grounding_status, text = grounding.finalize_offline_response(state)
+    return finish(text, grounding_status)
 
 
 # ------------------------------------------------------------------ routing

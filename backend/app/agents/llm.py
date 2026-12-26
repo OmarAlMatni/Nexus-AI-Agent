@@ -17,9 +17,27 @@ logger = logging.getLogger("nexus.llm")
 
 T = TypeVar("T", bound=BaseModel)
 
+# Test and replay seam: an injected model bypasses GEMINI_API_KEY and LLM_MODE.
+_model_override: Any = None
+_override_active = False
+
 
 class LLMUnavailableError(RuntimeError):
     pass
+
+
+def set_chat_model(model: Any) -> None:
+    """Inject a chat model for tests and replay evals (no API key needed)."""
+    global _model_override, _override_active
+    _model_override = model
+    _override_active = True
+
+
+def reset_chat_model() -> None:
+    """Remove the injected model and return to the normal provider selection."""
+    global _model_override, _override_active
+    _model_override = None
+    _override_active = False
 
 
 @lru_cache(maxsize=1)
@@ -41,11 +59,13 @@ def _build_model():
 
 
 def get_chat_model():
+    if _override_active:
+        return _model_override
     return _build_model()
 
 
 def llm_enabled() -> bool:
-    return _build_model() is not None
+    return get_chat_model() is not None
 
 
 def _content_text(content: Any) -> str:

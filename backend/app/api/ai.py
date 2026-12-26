@@ -53,6 +53,7 @@ def _run_out(run: AgentRun) -> AgentRunOut:
         status=run.status,
         intent=run.intent,
         mode=run.mode,
+        grounding=run.grounding,
         model=run.model,
         plan=run.plan or {},
         tool_calls=run.tool_calls or [],

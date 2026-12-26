@@ -21,6 +21,7 @@ class AgentState(TypedDict, total=False):
     intent: str
     intent_reason: str
     mode: str  # llm | offline | offline_fallback
+    grounding: str  # passed | fallback | offline
     plan: dict[str, Any]
     selected_tools: list[str]
 
@@ -72,6 +73,7 @@ def fresh_turn_state(
         intent="",
         intent_reason="",
         mode="offline",
+        grounding="offline",
         plan={},
         selected_tools=[],
         tool_calls=[],

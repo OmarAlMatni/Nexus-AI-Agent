@@ -1,0 +1,334 @@
+"""Phase 1a grounding validator tests. No API key or network call is used."""
+from decimal import Decimal
+from types import SimpleNamespace
+
+import pytest
+
+from app.agents import graph as graph_module
+from app.agents import grounding, llm, responder, schemas
+from app.core.config import settings
+from tests.conftest import chat, done_event
+
+
+def evidence_state() -> dict:
+    """Run state with 3 overdue tasks. Dates and counts avoid the digit 7."""
+    return {
+        "intent": "information",
+        "mode": "offline",
+        "user_message": "Which tasks are overdue?",
+        "context": {},
+        "validation": {},
+        "risk_assessment": None,
+        "risk_findings": [],
+        "proposed_actions": [],
+        "proposal_errors": [],
+        "history": [],
+        "memory": [],
+        "warnings": [],
+        "events": [],
+        "tool_results": [
+            {
+                "tool": "get_overdue_tasks",
+                "arguments": {},
+                "ok": True,
+                "error": None,
+                "summary": "3 overdue task(s) found",
+                "data": {
+                    "scope": "project",
+                    "count": 3,
+                    "overdue_tasks": [
+                        {
+                            "title": "Fix checkout on mobile",
+                            "due_date": "2026-12-29",
+                            "days_overdue": 2,
+                            "assignee": "Alex Rivera",
+                            "project_name": "Website Redesign",
+                        },
+                        {
+                            "title": "Migrate blog content",
+                            "due_date": "2026-12-28",
+                            "days_overdue": 1,
+                            "assignee": "Sam Chen",
+                            "project_name": "Website Redesign",
+                        },
+                        {
+                            "title": "QA navigation",
+                            "due_date": "2026-12-26",
+                            "days_overdue": 4,
+                            "assignee": "Priya Patel",
+                            "project_name": "Website Redesign",
+                        },
+                    ],
+                },
+            }
+        ],
+    }
+
+
+class _FakeStructured:
+    def __init__(self, model: "FakeLLM", schema):
+        self.model = model
+        self.schema = schema
+
+    def invoke(self, messages):
+        if self.schema is schemas.IntentDecision:
+            return schemas.IntentDecision(intent=self.model.intent, reasoning="fake intent")
+        if self.schema is schemas.ExecutionPlan:
+            return schemas.ExecutionPlan(tools=list(self.model.tools), needs_risk_analysis=self.model.needs_risk)
+        if self.schema is schemas.ActionPlan:
+            return schemas.ActionPlan(actions=[])
+        raise AssertionError(f"Unexpected schema {self.schema}")
+
+
+class FakeLLM:
+    """Minimal chat model that implements the llm.py seam without an API key."""
+
+    def __init__(self, answer: str, *, intent: str = "information", tools: list[str] | None = None, needs_risk: bool = False):
+        self.answer = answer
+        self.intent = intent
+        self.tools = tools if tools is not None else ["get_overdue_tasks"]
+        self.needs_risk = needs_risk
+
+    def with_structured_output(self, schema):
+        return _FakeStructured(self, schema)
+
+    def invoke(self, messages):
+        return SimpleNamespace(content="Risk summary from the fake model.")
+
+    def stream(self, messages):
+        if self.answer:
+            yield SimpleNamespace(content=self.answer)
+
+
+@pytest.fixture()
+def fake_model():
+    def install(model):
+        llm.set_chat_model(model)
+        return model
+
+    yield install
+    llm.reset_chat_model()
+
+
+# ------------------------------------------------------------------ allowed sets
+def test_allowed_numbers_include_list_lengths_and_system_ttl():
+    corpus = grounding.build_evidence_corpus(
+        {
+            "tool_results": [{"tool": "get_overdue_tasks", "ok": False, "error": "boom", "data": None}],
+            "risk_findings": [],
+            "proposed_actions": [],
+        }
+    )
+    allowed = grounding.allowed_sets(corpus)
+    # tool_results has length 1; the empty lists give 0; TTL comes from settings.
+    assert Decimal("1") in allowed.numbers
+    assert Decimal("0") in allowed.numbers
+    assert Decimal(str(settings.proposal_ttl_hours)) in allowed.numbers
+
+
+def test_corpus_includes_risk_findings_and_proposal_payloads():
+    state = evidence_state()
+    state["risk_findings"] = [
+        {
+            "category": "overdue_tasks",
+            "severity": "high",
+            "title": "2 overdue tasks",
+            "evidence": ["“Fix checkout on mobile” was due 2026-12-29 (2 days ago)"],
+            "recommended_next_step": "Re-plan within 48 hours.",
+        }
+    ]
+    state["proposed_actions"] = [
+        {
+            "id": "p1",
+            "tool_name": "create_task",
+            "proposed_values": {
+                "title": "New launch task",
+                "project_name": "Website Redesign",
+                "assignee": "Alex Rivera",
+                "priority": "high",
+                "due_date": "2027-01-05",
+            },
+            "explanation": "Requested.",
+        }
+    ]
+    corpus = grounding.build_evidence_corpus(state)
+    assert corpus["risk_findings"][0]["title"] == "2 overdue tasks"
+    assert corpus["proposal_payloads"][0]["proposed_values"]["title"] == "New launch task"
+    allowed = grounding.allowed_sets(corpus)
+    assert Decimal("48") in allowed.numbers
+    assert "2027-01-05" in allowed.dates
+    assert "new launch task" in allowed.names
+    assert "website redesign" in allowed.names
+    assert "alex rivera" in allowed.names
+
+
+# ------------------------------------------------------------------ (a) hallucinated number -> fallback
+def test_unsupported_number_falls_back_to_template_without_the_claim():
+    state = evidence_state()
+    state["mode"] = "llm"
+    llm.set_chat_model(FakeLLM("There are 7 overdue tasks in Website Redesign."))
+    try:
+        result = graph_module.final_response(state)
+    finally:
+        llm.reset_chat_model()
+
+    assert result["grounding"] == "fallback"
+    assert result["mode"] == "llm"
+    assert "7" not in result["final_response"]
+    assert "Overdue tasks (3)" in result["final_response"]
+    assert result["final_response"] == responder.compose_offline_response(state)
+
+
+def test_api_fallback_is_recorded_on_the_run(client, demo, fake_model):
+    assert settings.gemini_api_key == ""
+    fake_model(FakeLLM("There are 7 overdue tasks in Website Redesign."))
+    h = demo["headers"]
+    events = chat(client, h, "Which tasks are overdue?")
+    done = done_event(events)
+    assert done["status"] == "completed"
+    assert "7 overdue" not in done["text"]
+    assert "Overdue tasks (2)" in done["text"]
+    run = client.get(f"/api/ai/runs/{done['run_id']}", headers=h).json()
+    assert run["mode"] == "llm"
+    assert run["grounding"] == "fallback"
+    assert run["final_response"] == done["text"]
+
+
+# ------------------------------------------------------------------ (b) grounded prose kept verbatim
+def test_grounded_prose_is_kept_verbatim():
+    state = evidence_state()
+    prose = "There are 3 overdue tasks in Website Redesign. “Fix checkout on mobile” is due December 29."
+    assert grounding.validate_prose(prose, state) == []
+    status, text = grounding.finalize_llm_response(prose, state)
+    assert status == "passed"
+    assert text == prose
+
+
+def test_api_grounded_llm_answer_is_kept_and_recorded(client, demo, fake_model):
+    due = demo["tasks"]["checkout"]["due_date"]
+    answer = f"There are 2 overdue tasks in Website Redesign. “Fix checkout on mobile” is due {due}."
+    fake_model(FakeLLM(answer))
+    h = demo["headers"]
+    events = chat(client, h, "Which tasks are overdue?")
+    done = done_event(events)
+    assert done["text"] == answer
+    run = client.get(f"/api/ai/runs/{done['run_id']}", headers=h).json()
+    assert run["mode"] == "llm"
+    assert run["grounding"] == "passed"
+
+
+def test_hallucinated_quoted_title_falls_back():
+    state = evidence_state()
+    prose = "The task “Redesign the checkout page” is overdue."
+    assert grounding.validate_prose(prose, state)
+    status, text = grounding.finalize_llm_response(prose, state)
+    assert status == "fallback"
+    assert "Redesign the checkout page" not in text
+
+
+# ------------------------------------------------------------------ (c) date normalization
+def test_month_day_matches_iso_date_in_evidence():
+    state = evidence_state()
+    assert grounding.validate_prose("“Fix checkout on mobile” is due December 29.", state) == []
+    assert grounding.validate_prose("Due Dec 29.", state) == []
+    assert grounding.validate_prose("Due 29 December.", state) == []
+    assert grounding.validate_prose("Due 2026-12-29.", state) == []
+
+
+def test_unknown_or_wrong_year_date_fails():
+    state = evidence_state()
+    assert grounding.validate_prose("Due December 30.", state)
+    assert grounding.validate_prose("Due December 29, 2027.", state)
+    status, _ = grounding.ground_llm_response("The deadline is December 30.", state)
+    assert status == "fallback"
+
+
+def test_numbers_inside_dates_do_not_hide_other_bad_numbers():
+    state = evidence_state()
+    # 29 is part of an allowed date, but 99 is not in the evidence.
+    issues = grounding.validate_prose("Due December 29 with 99 open tasks.", state)
+    assert any("99" in issue for issue in issues)
+
+
+# ------------------------------------------------------------------ (d) failure caveat
+def test_caveat_names_failed_and_empty_tools_even_when_model_omits_them():
+    state = evidence_state()
+    state["mode"] = "llm"
+    state["tool_results"] = [
+        {"tool": "get_overdue_tasks", "ok": False, "error": "Database timeout", "data": None},
+        {"tool": "get_upcoming_deadlines", "ok": True, "data": None},
+        {"tool": "get_team_workload", "ok": True, "data": {}},
+    ]
+    llm.set_chat_model(FakeLLM("The project is active."))
+    try:
+        result = graph_module.final_response(state)
+    finally:
+        llm.reset_chat_model()
+
+    text = result["final_response"]
+    assert result["grounding"] == "passed"  # the model prose itself is grounded
+    assert text.startswith("The project is active.")
+    assert "system note" in text.lower()
+    assert "get_overdue_tasks (failed)" in text
+    assert "get_upcoming_deadlines (no data)" in text
+    assert "get_team_workload (no data)" in text
+
+
+def test_caveat_is_empty_when_all_tools_return_data():
+    assert grounding.failure_caveat(evidence_state()) == ""
+    assert grounding.append_failure_caveat("answer", evidence_state()) == "answer"
+
+
+def test_envelope_with_no_records_counts_as_no_data():
+    state = evidence_state()
+    state["tool_results"] = [
+        {
+            "tool": "get_project_status",
+            "ok": True,
+            "data": {
+                "project": {"name": "Grounding Test", "status": "active"},
+                "metrics": {"total_tasks": 0, "completed_tasks": 0, "overdue_tasks": 0, "completion_percentage": 0.0},
+                "risk_level": "low",
+                "risk_score": 0,
+                "findings": [],
+            },
+        },
+        {"tool": "get_overdue_tasks", "ok": True, "data": {"scope": "project", "overdue_tasks": [], "count": 0}},
+        {"tool": "get_project_tasks", "ok": True, "data": {"project": {"name": "Grounding Test"}, "tasks": [], "total": 0}},
+    ]
+    prose = "Grounding Test is doing well and everything is on track."
+    status, text = grounding.finalize_llm_response(prose, state)
+    assert status == "passed"
+    assert text.startswith(prose)
+    assert "get_project_status (no data)" in text
+    assert "get_overdue_tasks (no data)" in text
+    assert "get_project_tasks (no data)" in text
+
+
+def test_offline_template_also_gets_failure_caveat():
+    state = evidence_state()
+    state["tool_results"] = [{"tool": "get_overdue_tasks", "ok": False, "error": "boom", "data": None}]
+    status, text = grounding.finalize_offline_response(state)
+    assert status == "offline"
+    assert "get_overdue_tasks (failed)" in text
+
+
+# ------------------------------------------------------------------ (e) offline mode
+def test_offline_mode_skips_validation_and_keeps_template():
+    state = evidence_state()
+    expected = responder.compose_offline_response(state)
+    result = graph_module.final_response(state)
+    assert result["mode"] == "offline"
+    assert result["grounding"] == "offline"
+    assert result["final_response"] == expected
+
+
+def test_offline_api_run_records_offline_grounding(client, demo):
+    h = demo["headers"]
+    events = chat(client, h, "Which tasks are overdue?")
+    done = done_event(events)
+    assert done["status"] == "completed"
+    assert "Overdue tasks (2)" in done["text"]
+    run = client.get(f"/api/ai/runs/{done['run_id']}", headers=h).json()
+    assert run["mode"] == "offline"
+    assert run["grounding"] == "offline"
