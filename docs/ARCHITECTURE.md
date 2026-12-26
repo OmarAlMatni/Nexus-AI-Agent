@@ -95,6 +95,7 @@ All endpoints are under `/api`. Errors use one shape:
 | POST | `/api/workspaces/invitations/{id}/accept` | Accept your invitation and join the workspace |
 | POST | `/api/workspaces/invitations/{id}/decline` | Decline your invitation |
 | GET | `/api/notifications` | Notification feed for the active workspace and signed-in user: workspace invitations, open project alerts, task and project deadline reminders, tasks assigned by the AI project manager, and completed projects |
+| PATCH | `/api/workspaces/members/{user_id}/role` | Promote a member to admin or demote an admin to member (owner only; owner role is fixed) |
 | DELETE | `/api/workspaces/members/{user_id}` | Remove a member (owner/admin only) |
 | PATCH | `/api/workspaces` | Rename workspace / update preferences |
 

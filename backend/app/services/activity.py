@@ -77,6 +77,8 @@ def summarize(action: str, actor: str, metadata: dict[str, Any]) -> str:
         return f"{actor} declined the workspace invitation"
     if action == "workspace.member_added":
         return f"{actor} added {metadata.get('name', 'a member')} to the workspace"
+    if action == "workspace.member_role_changed":
+        return f"{actor} changed {metadata.get('name', 'a member')}'s role to {metadata.get('role', 'member')}"
     if action == "workspace.updated":
         return f"{actor} updated workspace settings"
     if action == "workspace.created":

@@ -10,7 +10,7 @@ from app.core.errors import ConflictError, ForbiddenError, NotFoundError
 from app.database.session import get_db
 from app.models import Task, User, Workspace, WorkspaceInvitation, WorkspaceMember
 from app.schemas.common import MessageOut, WorkspaceInvitationOut, WorkspaceMemberOut, WorkspaceOut
-from app.schemas.workspace import WorkspaceCreate, WorkspaceMemberAdd, WorkspaceUpdate
+from app.schemas.workspace import WorkspaceCreate, WorkspaceMemberAdd, WorkspaceMemberRoleUpdate, WorkspaceUpdate
 from app.services import projects as project_service
 from app.services.activity import log_activity
 
@@ -236,6 +236,57 @@ def decline_invitation(invitation_id: str, user: User = Depends(get_current_user
     db.commit()
     db.refresh(inv)
     return _invitation_out(db, inv)
+
+
+@router.patch("/members/{user_id}/role", response_model=WorkspaceMemberOut)
+def change_member_role(
+    user_id: str,
+    data: WorkspaceMemberRoleUpdate,
+    member: WorkspaceMember = Depends(get_membership),
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if member.role != "owner":
+        raise ForbiddenError("Only the workspace owner can change member roles")
+    try:
+        uid = uuid.UUID(user_id)
+    except ValueError:
+        raise NotFoundError("Member not found")
+    target = db.scalar(
+        select(WorkspaceMember).where(WorkspaceMember.workspace_id == member.workspace_id, WorkspaceMember.user_id == uid)
+    )
+    if target is None:
+        raise NotFoundError("Member not found")
+    if target.role == "owner":
+        raise ConflictError("The workspace owner's role cannot be changed")
+    target_user = db.get(User, uid)
+    if target_user is None:
+        raise NotFoundError("Member not found")
+    if target.role != data.role:
+        target.role = data.role
+        log_activity(
+            db,
+            workspace_id=member.workspace_id,
+            actor_id=user.id,
+            action="workspace.member_role_changed",
+            entity_type="user",
+            entity_id=target.user_id,
+            metadata={"name": target_user.full_name, "email": target_user.email, "role": data.role},
+        )
+        db.commit()
+    open_tasks = db.scalar(
+        select(func.count(Task.id)).where(
+            Task.workspace_id == member.workspace_id, Task.status != "done", Task.assignee_id == uid
+        )
+    ) or 0
+    return WorkspaceMemberOut(
+        user_id=target_user.id,
+        email=target_user.email,
+        full_name=target_user.full_name,
+        avatar_color=target_user.avatar_color,
+        role=target.role,
+        open_tasks=open_tasks,
+    )
 
 
 @router.delete("/members/{user_id}", response_model=MessageOut)

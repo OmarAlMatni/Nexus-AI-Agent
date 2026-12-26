@@ -21,7 +21,7 @@ data without human approval.
 | Reports | Portfolio totals, risk distribution and completion charts computed from the database, per-project risk table, open findings and a "Run monitoring now" action |
 | Activity | Audit trail of user actions and agent decisions |
 | Notifications | Bell in the top bar with unread count; page shows workspace invitations (Accept/Decline), project alerts, task and project deadline reminders, tasks assigned by the AI project manager, and completed projects |
-| Settings | Workspace name and description, invite members by email (they must accept), pending approvals, accept or decline invitations, member list with removal, profile, AI assistant mode and suggestions |
+| Settings | Workspace name and description, invite members by email (they must accept), pending approvals, accept or decline invitations, member list with removal and owner-only admin promote/demote, profile, AI assistant mode and suggestions |
 | Risk monitoring | Deterministic risk engine + history + alerts; daily scheduled job; run on demand |
 
 ## Repository structure

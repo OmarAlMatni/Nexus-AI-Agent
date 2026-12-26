@@ -1,3 +1,5 @@
+from typing import Literal
+
 from pydantic import BaseModel, EmailStr, Field
 
 
@@ -13,3 +15,7 @@ class WorkspaceUpdate(BaseModel):
 
 class WorkspaceMemberAdd(BaseModel):
     email: EmailStr
+
+
+class WorkspaceMemberRoleUpdate(BaseModel):
+    role: Literal["admin", "member"]

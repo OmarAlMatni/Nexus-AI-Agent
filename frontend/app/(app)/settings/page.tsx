@@ -25,6 +25,7 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removingId, setRemovingId] = useState<string | null>(null);
+  const [roleChangingId, setRoleChangingId] = useState<string | null>(null);
   const [addEmail, setAddEmail] = useState("");
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -97,6 +98,19 @@ export default function SettingsPage() {
       toast.error(err instanceof ApiError ? err.message : "Could not respond to the invitation.");
     } finally {
       setRespondingId(null);
+    }
+  }
+
+  async function changeRole(member: WorkspaceMember, role: "admin" | "member") {
+    setRoleChangingId(member.user_id);
+    try {
+      const updated = await apiFetch<WorkspaceMember>(`/workspaces/members/${member.user_id}/role`, { method: "PATCH", body: { role } });
+      setMembers((prev) => (prev || []).map((m) => (m.user_id === updated.user_id ? updated : m)));
+      toast.success(`${member.full_name} is now ${role === "admin" ? "an admin" : "a member"}`);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not change the member role.");
+    } finally {
+      setRoleChangingId(null);
     }
   }
 
@@ -256,7 +270,7 @@ export default function SettingsPage() {
                 <Shield className="h-4 w-4 text-muted" /> Members ({members?.length || 0})
               </span>
             }
-            description="People with access to this workspace"
+            description="People with access to this workspace. Only the owner can change roles."
           />
           <div className="p-3">
             {canEdit && (
@@ -325,10 +339,21 @@ export default function SettingsPage() {
                     <Badge color={m.role === "owner" ? "rgb(var(--primary))" : "rgb(var(--muted))"} bg={m.role === "owner" ? "rgb(var(--primary) / 0.16)" : "rgb(var(--muted) / 0.14)"}>
                       {m.role}
                     </Badge>
+                    {myRole === "owner" && m.role !== "owner" && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => changeRole(m, m.role === "admin" ? "member" : "admin")}
+                        loading={roleChangingId === m.user_id}
+                        disabled={removingId === m.user_id || (roleChangingId !== null && roleChangingId !== m.user_id)}
+                      >
+                        {m.role === "admin" ? "Make member" : "Make admin"}
+                      </Button>
+                    )}
                     {canEdit && m.role !== "owner" && (
                       <button
                         onClick={() => removeMember(m)}
-                        disabled={removingId === m.user_id}
+                        disabled={removingId === m.user_id || roleChangingId === m.user_id}
                         className="rounded-md p-1.5 text-muted transition hover:bg-danger/10 hover:text-danger disabled:opacity-50"
                         title="Remove from workspace"
                         aria-label={`Remove ${m.full_name} from workspace`}
