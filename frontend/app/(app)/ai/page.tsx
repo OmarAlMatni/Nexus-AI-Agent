@@ -31,6 +31,7 @@ import { SourceBadge } from "@/components/risk";
 import { Badge, Button, Card, EmptyState, Select, Skeleton, Textarea } from "@/components/ui";
 import { ApiError, apiFetch, streamChat } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
+import { useProposalRefresh } from "@/lib/proposals";
 import type { AgentConfig, AgentEvent, AgentMessage, Conversation, ConversationDetail, HealthFinding, Project, Proposal } from "@/lib/types";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 
@@ -197,6 +198,7 @@ export default function AiPage() {
   const { data: projects } = useApi<Project[]>("/projects?include_archived=false");
   const { data: conversations, reload: reloadConversations } = useApi<Conversation[]>("/ai/conversations", []);
   const { data: proposalsData, reload: reloadProposals, setData: setProposalsData } = useApi<Proposal[]>("/ai/proposals?limit=60", []);
+  useProposalRefresh(reloadProposals);
 
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
@@ -468,8 +470,10 @@ export default function AiPage() {
     [conversationId, newChatProjectId, streaming, handleEvent, reloadConversations, reloadProposals]
   );
 
-  async function onProposalDecided() {
-    reloadProposals();
+  async function onProposalDecided(decided?: Proposal | null) {
+    if (decided) {
+      setProposalsData((prev) => (prev || []).map((p) => (p.id === decided.id ? decided : p)));
+    }
     reloadConversations();
     const id = conversationId || skipLoadRef.current;
     if (id) {

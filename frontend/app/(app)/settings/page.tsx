@@ -9,6 +9,7 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { notifyNotificationsChanged } from "@/lib/notifications";
+import { usePendingProposals } from "@/lib/proposals";
 import type { AgentConfig, Workspace, WorkspaceInvitation, WorkspaceMember } from "@/lib/types";
 import { formatDate, timeAgo } from "@/lib/utils";
 
@@ -18,6 +19,7 @@ export default function SettingsPage() {
   const { data: invitations, reload: reloadInvitations, setData: setInvitations } = useApi<WorkspaceInvitation[]>("/workspaces/invitations");
   const { data: myInvitations, loading: myInvitationsLoading, reload: reloadMyInvitations } = useApi<WorkspaceInvitation[]>("/workspaces/invitations/me");
   const { data: config } = useApi<AgentConfig>("/ai/config");
+  const { count: pendingProposalCount } = usePendingProposals();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [saving, setSaving] = useState(false);
@@ -229,6 +231,15 @@ export default function SettingsPage() {
                     ? "Gemini is connected. The LangGraph agent uses LLM intent classification, tool planning and response writing. Project facts still come only from tools, and every consequential action needs your approval."
                     : "No Gemini key is configured on the backend, so the agent runs in its documented offline mode: intent, tool selection and answers come from deterministic rules over real database data. Set GEMINI_API_KEY on the backend and restart it to enable the LLM."}
                 </p>
+                <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface-2/50 px-3.5 py-2.5 text-xs">
+                  <span className="text-muted">AI proposals waiting for approval</span>
+                  <Badge
+                    color={pendingProposalCount > 0 ? "rgb(var(--warning))" : "rgb(var(--muted))"}
+                    bg={pendingProposalCount > 0 ? "rgb(var(--warning) / 0.14)" : "rgb(var(--muted) / 0.14)"}
+                  >
+                    {pendingProposalCount}
+                  </Badge>
+                </div>
                 <div className="rounded-xl border border-border/80 bg-surface-2/50 px-3.5 py-2.5 text-xs">
                   <p className="font-medium text-foreground">Human approval is always required</p>
                   <p className="mt-1 text-muted">create_task and update_task only create proposals. Nothing changes in the database until you approve, and approvals expire automatically after 24 hours.</p>

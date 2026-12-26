@@ -5,16 +5,18 @@ import { toast } from "sonner";
 import { AlertTriangle, Check, CheckCircle2, Clock, FilePlus2, FilePenLine, X, XCircle } from "lucide-react";
 import { Badge, Button, Card } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
+import { notifyProposalsChanged } from "@/lib/proposals";
 import type { Proposal } from "@/lib/types";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 
-const STATUS_META: Record<string, { label: string; color: string; bg: string }> = {
+const STATUS_META: Record<Proposal["status"], { label: string; color: string; bg: string }> = {
   pending: { label: "Pending approval", color: "rgb(var(--warning))", bg: "rgb(var(--warning) / 0.14)" },
   approved: { label: "Approved", color: "rgb(var(--blue))", bg: "rgb(var(--blue) / 0.12)" },
   executed: { label: "Executed", color: "rgb(var(--success))", bg: "rgb(var(--success) / 0.14)" },
   rejected: { label: "Rejected", color: "rgb(var(--muted))", bg: "rgb(var(--muted) / 0.14)" },
-  failed: { label: "Failed", color: "rgb(var(--danger))", bg: "rgb(var(--danger) / 0.14)" },
   expired: { label: "Expired", color: "rgb(var(--muted))", bg: "rgb(var(--muted) / 0.14)" },
+  stale: { label: "Stale", color: "rgb(var(--danger))", bg: "rgb(var(--danger) / 0.14)" },
+  failed: { label: "Failed", color: "rgb(var(--danger))", bg: "rgb(var(--danger) / 0.14)" },
 };
 
 const CURRENT_KEY: Record<string, string> = {
@@ -101,12 +103,25 @@ export function ProposalCard({
       } else {
         toast.message(res.message || "Proposal rejected");
       }
+      notifyProposalsChanged();
       onDecided?.(res.proposal, res.message);
     } catch (err) {
       const message = err instanceof ApiError ? err.message : "The decision could not be saved.";
-      setError(message);
+      let fresh: Proposal | null = null;
+      if (err instanceof ApiError && err.status === 409) {
+        // A stale or expired decision changes the proposal on the server. Read the terminal state.
+        try {
+          fresh = await apiFetch<Proposal>(`/ai/proposals/${current.id}`);
+          setCurrent(fresh);
+        } catch {
+          // Keep the current card if the refresh fails; the error message still shows.
+        }
+      }
+      // A refreshed terminal card already shows the server explanation (stale/expired).
+      if (!fresh) setError(message);
       toast.error(message);
-      onDecided?.(null, message);
+      notifyProposalsChanged();
+      onDecided?.(fresh, message);
     } finally {
       setBusy(null);
     }
@@ -177,6 +192,12 @@ export function ProposalCard({
         {current.status === "expired" && (
           <div className="flex items-center gap-2 rounded-lg border border-border bg-surface-2/50 px-3 py-2 text-xs text-muted">
             <Clock className="h-4 w-4" /> This proposal expired at {formatDate(current.expires_at)}. Ask the agent for a new one.
+          </div>
+        )}
+        {current.status === "stale" && (
+          <div className="flex items-start gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+            <span>{current.error || "The board changed since this was proposed — please re-propose it."} No changes were made.</span>
           </div>
         )}
         {error && (

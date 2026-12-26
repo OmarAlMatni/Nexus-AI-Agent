@@ -26,8 +26,9 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { NOTIFICATIONS_CHANGED_EVENT, useReadNotifications } from "@/lib/notifications";
+import { usePendingProposals } from "@/lib/proposals";
 import { cn } from "@/lib/utils";
-import type { NotificationItem, Proposal, Workspace } from "@/lib/types";
+import type { NotificationItem, Workspace } from "@/lib/types";
 
 const NAV = [
   { href: "/dashboard", label: "Overview", icon: LayoutDashboard },
@@ -48,8 +49,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [wsDescription, setWsDescription] = useState("");
   const [wsError, setWsError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const pendingProposals = useApi<Proposal[]>("/ai/proposals?status=pending", [pathname]);
-  const pendingCount = pendingProposals.data?.length || 0;
+  const { count: pendingCount } = usePendingProposals();
   const notificationsFeed = useApi<NotificationItem[]>("/notifications", [pathname]);
   const { isRead } = useReadNotifications(user?.id);
   const unreadCount = (notificationsFeed.data || []).filter((n) => !isRead(n.id)).length;
@@ -237,14 +237,22 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <ThemeToggle className="h-8 w-8" />
           <Link
             href="/notifications"
-            aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : "Notifications"}
-            title="Notifications"
+            aria-label={`Notifications, ${unreadCount} unread, ${pendingCount} pending approvals`}
+            title={pendingCount > 0 ? `Notifications · ${pendingCount} pending approval${pendingCount === 1 ? "" : "s"}` : "Notifications"}
             className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-muted shadow-sm transition-all duration-150 hover:border-primary/40 hover:text-foreground active:scale-95"
           >
             <Bell className="h-4 w-4" />
             {unreadCount > 0 && (
               <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-semibold leading-none text-white">
                 {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
+            {pendingCount > 0 && (
+              <span
+                className="absolute -bottom-1 -left-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-warning px-1 text-[10px] font-semibold leading-none text-slate-950"
+                title={`${pendingCount} pending approval${pendingCount === 1 ? "" : "s"}`}
+              >
+                {pendingCount > 9 ? "9+" : pendingCount}
               </span>
             )}
           </Link>

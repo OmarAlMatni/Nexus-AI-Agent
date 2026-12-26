@@ -265,6 +265,8 @@ export interface Alert {
   created_at: string;
 }
 
+export type ProposalStatus = "pending" | "approved" | "executed" | "rejected" | "failed" | "expired" | "stale";
+
 export interface Proposal {
   id: string;
   workspace_id: string;
@@ -278,7 +280,7 @@ export interface Proposal {
   current_values: Record<string, any>;
   proposed_values: Record<string, any>;
   explanation: string;
-  status: "pending" | "approved" | "executed" | "rejected" | "failed" | "expired";
+  status: ProposalStatus;
   expires_at: string;
   decided_by: string | null;
   decided_at: string | null;
