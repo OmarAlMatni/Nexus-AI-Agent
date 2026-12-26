@@ -291,9 +291,15 @@ def update_task(
             validate_dependency(db, workspace_id, task, add_id)
             db.add(TaskDependency(task_id=task.id, depends_on_task_id=add_id))
 
-    if changes or dep_ids is not None:
-        task.updated_at = _now()
-    summary_changes = {k: (str(v) if isinstance(v, uuid.UUID) else v) for k, v in changes.items() if k not in ("description", "position")}
+    # Field changes rely on Task.updated_at onupdate=func.now(). A dependency-only
+    # change does not mark the task row dirty, so touch it explicitly.
+    if not changes and dep_ids is not None:
+        task.updated_at = func.now()
+    summary_changes = {
+        k: (str(v) if isinstance(v, uuid.UUID) else v.isoformat() if isinstance(v, (date, datetime)) else v)
+        for k, v in changes.items()
+        if k not in ("description", "position")
+    }
     log_activity(
         db,
         workspace_id=workspace_id,
@@ -331,7 +337,8 @@ def add_dependency(db: Session, workspace_id: uuid.UUID, task_id: uuid.UUID, dep
     task = get_task_row(db, workspace_id, task_id)
     validate_dependency(db, workspace_id, task, depends_on_id)
     db.add(TaskDependency(task_id=task.id, depends_on_task_id=depends_on_id))
-    task.updated_at = _now()
+    # No task column changed, so onupdate will not fire: touch with the database clock.
+    task.updated_at = func.now()
     dep = db.get(Task, depends_on_id)
     log_activity(
         db,
@@ -355,7 +362,8 @@ def remove_dependency(db: Session, workspace_id: uuid.UUID, task_id: uuid.UUID, 
     if dep_row is None:
         raise NotFoundError("Dependency not found")
     db.delete(dep_row)
-    task.updated_at = _now()
+    # No task column changed, so onupdate will not fire: touch with the database clock.
+    task.updated_at = func.now()
     log_activity(
         db,
         workspace_id=workspace_id,

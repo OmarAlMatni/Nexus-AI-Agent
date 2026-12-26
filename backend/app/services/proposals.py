@@ -77,6 +77,8 @@ def create_proposal(
     explanation: str,
     expected_updated_at: datetime | None = None,
 ) -> AgentProposal:
+    if tool_name == "update_task" and expected_updated_at is None:
+        raise ValueError("update_task proposals require expected_updated_at (freshness snapshot)")
     key = idempotency_key(str(run_id) if run_id else f"{workspace_id}:{actor_id}", tool_name, arguments)
     existing = db.scalar(select(AgentProposal).where(AgentProposal.idempotency_key == key))
     if existing:
@@ -454,13 +456,13 @@ def _stale_reason(db: Session, proposal: AgentProposal) -> str | None:
         )
         if task is None:
             return "The task no longer exists — please re-propose it."
+        # Fail closed: unknown freshness is not verified freshness.
         expected = proposal.expected_updated_at
-        if expected is not None:
-            current = task.updated_at
-            if current is not None and current.astimezone(timezone.utc) != expected.astimezone(timezone.utc):
-                return "The board changed since this was proposed — please re-propose it."
-            if current is None and expected is not None:
-                return "The board changed since this was proposed — please re-propose it."
+        current = task.updated_at
+        if expected is None or current is None:
+            return "The board changed since this was proposed — please re-propose it."
+        if current.astimezone(timezone.utc) != expected.astimezone(timezone.utc):
+            return "The board changed since this was proposed — please re-propose it."
         return None
     if proposal.action_type == "create_task":
         try:

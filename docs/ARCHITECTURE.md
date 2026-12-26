@@ -219,12 +219,33 @@ re-propose it" message, and returns 409 without writing any task change. For
 assignee is still a workspace member; the same `stale` outcome applies when either no
 longer holds. The row lock is held from the comparison through commit.
 
-A proposal with `expected_updated_at` NULL (created before migration
-`e4f5a6b7c8d9_proposal_stale_state`) skips the timestamp comparison: the stale check
-is not applied to legacy `update_task` proposals, so they can still be approved after
-the target task changes. New `update_task` proposals always store the timestamp.
-`create_task` proposals store no timestamp and use only the project/assignee
-preconditions above.
+Freshness is fail-closed: unknown is not verified. An `update_task` proposal with
+`expected_updated_at` NULL is treated as `stale` at approval time, with the same
+outcome as a changed task (status `stale`, `agent.proposal_stale` audit entry, run
+finalized with the re-propose message, HTTP 409, no task write). The 24 hour TTL
+bounds the legacy set: rows created before migration `e4f5a6b7c8d9_proposal_stale_state`
+cannot stay pending beyond `expires_at`. Migration `f5a6b7c8d9e0_freshness_invariants`
+marks legacy pending `update_task` proposals with a NULL snapshot as `stale`; the
+existing `reconcile_proposals` sweep finalizes their paused runs. Timestamps are not
+backfilled. `create_task` proposals store no timestamp and use only the
+project/assignee preconditions above.
+
+Two schema-level invariants keep freshness checks from being skipped:
+
+* **Model layer:** `Task.updated_at` has `onupdate=func.now()`, so any ORM or Core
+  update bumps it with the database clock. Service code does not set it by hand. The
+  dependency add/remove paths and a dependency-only task update touch the row
+  explicitly with `func.now()` because no other task column changes there, so
+  `onupdate` would not fire.
+* **Database layer:** `agent_proposals` has check constraint
+  `ck_agent_proposals_update_snapshot`: `tool_name <> 'update_task' OR status <>
+  'pending' OR expected_updated_at IS NOT NULL`. Historical rows are exempt; only
+  live (pending) proposals must carry a snapshot. Proposal creation raises an error
+  when an `update_task` proposal has no snapshot.
+
+Adding a comment does not bump `task.updated_at`: a proposal changes task fields,
+not discussion. A proposal created before a comment stays fresh and can be approved
+after the comment is added.
 
 State is a `TypedDict`; persistent checkpointer is `PostgresSaver`. Thread id is
 `{workspace_id}:{user_id}:{conversation_id}` so state never crosses users or workspaces.
@@ -270,7 +291,7 @@ fails at runtime, the run falls back to the same rule-based logic, is recorded a
 
 ## 7. Testing and evaluation
 
-* Backend test suite (`backend/tests/`): 72 pytest tests against PostgreSQL covering auth,
+* Backend test suite (`backend/tests/`): 76 pytest tests against PostgreSQL covering auth,
   projects/tasks/dependencies/comments, workspace isolation, agent tools, the LangGraph
   approval flow (approve, reject, duplicate approve, expiry, failed execution, prompt
   injection) and monitoring.

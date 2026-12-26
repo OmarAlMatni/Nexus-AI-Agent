@@ -1,6 +1,8 @@
 from datetime import datetime, timedelta, timezone
 import uuid
 
+import pytest
+
 from tests.conftest import chat, done_event, signup
 
 
@@ -552,20 +554,111 @@ def test_update_proposal_stale_after_kanban_column_move(client, demo, db):
     assert task["priority"] == "medium"
 
 
-def test_update_proposal_null_expected_updated_at_skips_stale_check(client, demo, db):
-    """(a3) Legacy proposal with NULL expected_updated_at skips the timestamp comparison and executes."""
+def test_update_proposal_null_expected_updated_at_is_stale(client, demo, db):
+    """(a3) Fail closed: NULL expected_updated_at is unknown freshness, so approval is stale."""
     from app.models import AgentProposal
 
     h = demo["headers"]
     tid = demo["tasks"]["qa"]["id"]
     ev = chat(client, h, "Mark QA navigation as in progress and set its priority to high.")
+    done = done_event(ev)
     proposal = [e for e in ev if e["type"] == "proposal"][0]["proposal"]
+    # Simulate a legacy row without a snapshot. A pending row with NULL cannot be
+    # committed (check constraint); the migration marks those rows stale.
     row = db.get(AgentProposal, proposal["id"])
+    row.status = "approved"
     row.expected_updated_at = None
     db.commit()
 
-    r = client.patch(f"/api/tasks/{tid}", headers=h, json={"priority": "low"})
-    assert r.status_code == 200, r.text
+    r = client.post(f"/api/ai/proposals/{proposal['id']}/approve", headers=h)
+    assert r.status_code == 409, r.text
+    assert "re-propose" in r.json()["error"]["message"].lower()
+    db.expire_all()
+    row = db.get(AgentProposal, proposal["id"])
+    assert row.status == "stale"
+    task = client.get(f"/api/tasks/{tid}", headers=h).json()
+    assert task["status"] == "todo"
+    assert task["priority"] == "medium"
+    run = client.get(f"/api/ai/runs/{done['run_id']}", headers=h).json()
+    assert run["status"] == "completed"
+    assert "re-propose" in (run["final_response"] or "").lower()
+    detail = client.get(f"/api/ai/conversations/{proposal['conversation_id']}", headers=h).json()
+    assert "re-propose" in detail["messages"][-1]["content"].lower()
+    actions = [a["action"] for a in client.get("/api/activity", headers=h).json()]
+    assert "agent.proposal_stale" in actions
+    assert "agent.proposal_executed" not in actions
+
+
+def test_update_proposal_creation_stores_and_requires_snapshot(client, demo, db):
+    """(a4) Creating an update_task proposal always stores a snapshot; missing one raises."""
+    from app.models import AgentProposal
+    from app.services.proposals import create_proposal
+
+    h = demo["headers"]
+    tid = demo["tasks"]["qa"]["id"]
+    ev = chat(client, h, "Mark QA navigation as in progress and set its priority to high.")
+    proposal = [e for e in ev if e["type"] == "proposal"][0]["proposal"]
+    assert proposal["action_type"] == "update_task"
+    assert proposal["expected_updated_at"]
+    db.expire_all()
+    assert db.get(AgentProposal, proposal["id"]).expected_updated_at is not None
+
+    with pytest.raises(ValueError, match="expected_updated_at"):
+        create_proposal(
+            db,
+            workspace_id=uuid.UUID(demo["owner"]["workspace"]["id"]),
+            project_id=uuid.UUID(demo["project"]["id"]),
+            run_id=None,
+            conversation_id=None,
+            actor_id=uuid.UUID(demo["owner"]["user"]["id"]),
+            tool_name="update_task",
+            arguments={"task_id": tid, "priority": "high"},
+            current_values={},
+            proposed_values={"title": "QA navigation"},
+            explanation="test",
+            expected_updated_at=None,
+        )
+    db.rollback()
+
+
+def test_pending_update_task_proposal_without_snapshot_violates_constraint(client, demo, db):
+    """(a5) A pending update_task row with NULL expected_updated_at is rejected by the DB."""
+    from sqlalchemy.exc import IntegrityError
+
+    from app.models import AgentProposal
+
+    bad = AgentProposal(
+        workspace_id=uuid.UUID(demo["owner"]["workspace"]["id"]),
+        project_id=uuid.UUID(demo["project"]["id"]),
+        action_type="update_task",
+        tool_name="update_task",
+        arguments={"task_id": demo["tasks"]["qa"]["id"], "priority": "high"},
+        current_values={},
+        proposed_values={"title": "QA navigation"},
+        explanation="test",
+        status="pending",
+        idempotency_key=uuid.uuid4().hex,
+        expires_at=datetime.now(timezone.utc) + timedelta(hours=24),
+        expected_updated_at=None,
+    )
+    db.add(bad)
+    with pytest.raises(IntegrityError):
+        db.commit()
+    db.rollback()
+
+
+def test_update_proposal_executes_after_comment_added(client, demo):
+    """(a6) Adding a comment does not bump task.updated_at, so the proposal stays fresh."""
+    h = demo["headers"]
+    tid = demo["tasks"]["qa"]["id"]
+    ev = chat(client, h, "Mark QA navigation as in progress and set its priority to high.")
+    proposal = [e for e in ev if e["type"] == "proposal"][0]["proposal"]
+    before = client.get(f"/api/tasks/{tid}", headers=h).json()
+
+    r = client.post(f"/api/tasks/{tid}/comments", headers=h, json={"body": "Please prioritize this."})
+    assert r.status_code == 201, r.text
+    after = client.get(f"/api/tasks/{tid}", headers=h).json()
+    assert after["updated_at"] == before["updated_at"]
 
     r = client.post(f"/api/ai/proposals/{proposal['id']}/approve", headers=h)
     assert r.status_code == 200, r.text

@@ -38,7 +38,7 @@ backend/
     schemas/      Pydantic contracts
     services/     Business logic, risk engine, proposals, monitoring, dashboard
   alembic/        Database migrations
-  tests/          pytest suite (72 tests)
+  tests/          pytest suite (76 tests)
 frontend/
   app/            Next.js routes: login, signup, dashboard, projects, projects/[id], tasks, ai, reports, activity, settings
   components/     UI primitives, app shell, kanban board, task/project dialogs, proposal card, charts
@@ -150,7 +150,7 @@ offline logic (`offline_fallback`) and shows a warning.
 ## Tests and evaluation
 
 ```bash
-# Backend test suite (72 tests, needs PostgreSQL and TEST_DATABASE_URL, default: nexus_test on 127.0.0.1:5432)
+# Backend test suite (76 tests, needs PostgreSQL and TEST_DATABASE_URL, default: nexus_test on 127.0.0.1:5432)
 cd backend
 .venv/Scripts/python.exe -m pytest tests -q
 

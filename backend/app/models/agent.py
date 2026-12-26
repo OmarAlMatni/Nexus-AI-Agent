@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
-
+    CheckConstraint,
     DateTime,
     Float,
     ForeignKey,
@@ -117,6 +117,10 @@ class AgentProposal(TimestampMixin, Base):
     __table_args__ = (
         Index("ix_agent_proposals_workspace_status", "workspace_id", "status"),
         Index("ix_agent_proposals_run", "run_id"),
+        CheckConstraint(
+            "tool_name <> 'update_task' OR status <> 'pending' OR expected_updated_at IS NOT NULL",
+            name="ck_agent_proposals_update_snapshot",
+        ),
     )
 
     workspace_id: Mapped[str] = mapped_column(Uuid, ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)

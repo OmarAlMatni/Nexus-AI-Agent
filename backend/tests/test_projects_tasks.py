@@ -43,6 +43,10 @@ def test_task_crud_and_status_transitions(client, demo):
     assert reopened.status_code == 200
     assert reopened.json()["completed_at"] is None and reopened.json()["priority"] == "urgent"
 
+    dated = client.patch(f"/api/tasks/{t['id']}", headers=h, json={"due_date": "2026-12-31", "is_critical": True})
+    assert dated.status_code == 200
+    assert dated.json()["due_date"] == "2026-12-31" and dated.json()["is_critical"] is True
+
     detail = client.get(f"/api/tasks/{t['id']}", headers=h)
     assert detail.status_code == 200 and detail.json()["title"] == "Write release notes"
 
@@ -120,6 +124,22 @@ def test_task_mutations_bump_updated_at(client, demo):
 
     patched_deps = client.patch(f"/api/tasks/{tid}", headers=h, json={"depends_on": [qa_id]}).json()
     assert patched_deps["updated_at"] != removed["updated_at"]
+
+
+def test_task_update_bumps_updated_at_without_manual_assignment(client, demo, db):
+    """The model-layer onupdate bumps updated_at when service code does not set it."""
+    import uuid
+
+    from app.models import Task
+
+    tid = uuid.UUID(demo["tasks"]["qa"]["id"])
+    task = db.get(Task, tid)
+    before = task.updated_at
+    task.title = "QA navigation revised"
+    db.commit()
+    db.expire_all()
+    after = db.get(Task, tid).updated_at
+    assert after > before
 
 
 def test_cross_project_dependency_rejected(client, demo):
