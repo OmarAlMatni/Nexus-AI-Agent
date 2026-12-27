@@ -184,11 +184,17 @@ def _log_expired(db: Session, proposal: AgentProposal) -> None:
     )
 
 
-def _log_stale(db: Session, proposal: AgentProposal, actor: User, reason: str) -> None:
+def _mark_stale(db: Session, proposal: AgentProposal, reason: str, actor: User | None = None) -> None:
+    """Mark a proposal stale with its reason and log the activity entry. The caller commits."""
+    proposal.status = "stale"
+    proposal.error = reason
+    if actor is not None:
+        proposal.decided_by = actor.id
+    proposal.decided_at = utcnow()
     log_activity(
         db,
         workspace_id=proposal.workspace_id,
-        actor_id=actor.id,
+        actor_id=actor.id if actor else None,
         action="agent.proposal_stale",
         entity_type="proposal",
         entity_id=proposal.id,
@@ -197,21 +203,38 @@ def _log_stale(db: Session, proposal: AgentProposal, actor: User, reason: str) -
 
 
 def reconcile_proposals(db: Session, workspace_id: uuid.UUID | None = None) -> int:
-    """Expire pending proposals past TTL and finalize terminal proposals whose run is still paused.
+    """Expire overdue pending proposals, mark stale pending proposals, and finalize terminal proposals whose run is still paused.
 
+    A pending proposal past expires_at becomes expired. A pending proposal whose target
+    changed since it was made (task freshness snapshot, project status, assignee
+    membership) becomes stale here, so a list refresh shows it without an approve click.
     Rows are locked and only pending rows are updated, so repeated or concurrent sweeps
     cannot finalize the same proposal twice. Any terminal proposal (executed, rejected,
     expired, failed, stale) whose run is still awaiting_approval is finalized with its
     stored outcome. Errors are isolated per proposal. Returns the number of newly expired proposals.
     """
-    stmt = (
-        select(AgentProposal)
-        .where(AgentProposal.status == "pending", AgentProposal.expires_at < utcnow())
-        .with_for_update(skip_locked=True)
-    )
+    now = utcnow()
+    pending_stmt = select(AgentProposal).where(AgentProposal.status == "pending").with_for_update(skip_locked=True)
     if workspace_id:
-        stmt = stmt.where(AgentProposal.workspace_id == workspace_id)
-    expired = list(db.scalars(stmt).all())
+        pending_stmt = pending_stmt.where(AgentProposal.workspace_id == workspace_id)
+    pending = list(db.scalars(pending_stmt).all())
+    expired = [p for p in pending if p.expires_at < now]
+
+    # Stale sweep: pending proposals whose target no longer matches the board.
+    stale: list[tuple[AgentProposal, str]] = []
+    for proposal in pending:
+        if proposal.expires_at < now:
+            continue
+        try:
+            # Savepoint: a failed check must not poison the transaction or mark the row stale.
+            with db.begin_nested():
+                reason = _stale_reason(db, proposal)
+        except Exception:
+            logger.exception("Could not check freshness of proposal %s", proposal.id)
+            continue
+        if reason is not None:
+            stale.append((proposal, reason))
+
     # Reconcile: any terminal proposal whose run is still paused (for example after a
     # crash between marking the outcome and finalizing the run).
     reconcile_stmt = (
@@ -227,8 +250,10 @@ def reconcile_proposals(db: Session, workspace_id: uuid.UUID | None = None) -> i
     for proposal in expired:
         proposal.status = "expired"
         _log_expired(db, proposal)
+    for proposal, reason in stale:
+        _mark_stale(db, proposal, reason)
     db.commit()
-    for proposal_id in ids + terminal_ids:
+    for proposal_id in ids + [p.id for p, _ in stale] + terminal_ids:
         try:
             finalize_proposal(db, proposal_id)
         except Exception:
@@ -566,11 +591,7 @@ def mark_approved(db: Session, workspace_id: uuid.UUID, proposal_id: uuid.UUID, 
     if proposal.status in ("pending", "approved"):
         reason = _stale_reason(db, proposal)
         if reason is not None:
-            proposal.status = "stale"
-            proposal.error = reason
-            proposal.decided_by = actor.id
-            proposal.decided_at = utcnow()
-            _log_stale(db, proposal, actor, reason)
+            _mark_stale(db, proposal, reason, actor)
             db.commit()
             raise ProposalStaleError(reason, newly_stale=True)
     if proposal.status == "approved":

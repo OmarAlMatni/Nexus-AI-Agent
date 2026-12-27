@@ -69,6 +69,8 @@ def summarize(action: str, actor: str, metadata: dict[str, Any]) -> str:
         return f"Approved action failed: {title}"
     if action == "agent.proposal_expired":
         return f"AI proposal expired: {title}"
+    if action == "agent.proposal_stale":
+        return f"AI proposal went stale: {title}"
     if action == "workspace.invite_sent":
         return f"{actor} invited {metadata.get('name', 'a person')} to the workspace and is waiting for approval"
     if action == "workspace.invite_accepted":

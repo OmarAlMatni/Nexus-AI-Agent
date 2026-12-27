@@ -705,6 +705,81 @@ def test_create_proposal_stale_when_project_archived(client, demo, db):
     assert "re-propose" in (run["final_response"] or "").lower()
 
 
+def test_pending_update_proposal_turns_stale_on_list_refresh(client, demo, db):
+    """Pending update proposal whose task snapshot is outdated shows stale on list refresh, before any approve click."""
+    from app.models import AgentProposal
+
+    h = demo["headers"]
+    tid = demo["tasks"]["qa"]["id"]
+    ev = chat(client, h, "Mark QA navigation as in progress and set its priority to high.")
+    done = done_event(ev)
+    proposal = [e for e in ev if e["type"] == "proposal"][0]["proposal"]
+    assert proposal["expected_updated_at"]
+
+    # The board changes before any decision.
+    r = client.patch(f"/api/tasks/{tid}", headers=h, json={"priority": "low"})
+    assert r.status_code == 200, r.text
+
+    pending = client.get("/api/ai/proposals?status=pending", headers=h).json()
+    assert [p for p in pending if p["id"] == proposal["id"]] == []
+    listed = client.get("/api/ai/proposals", headers=h).json()
+    row = [p for p in listed if p["id"] == proposal["id"]][0]
+    assert row["status"] == "stale"
+    assert "re-propose" in (row["error"] or "").lower()
+
+    db.expire_all()
+    assert db.get(AgentProposal, proposal["id"]).status == "stale"
+    task = client.get(f"/api/tasks/{tid}", headers=h).json()
+    assert task["status"] == "todo"
+    assert task["priority"] == "low"
+
+    # The paused run is finalized with the stale outcome, and the audit log gets one stale entry.
+    run = client.get(f"/api/ai/runs/{done['run_id']}", headers=h).json()
+    assert run["status"] == "completed"
+    assert "re-propose" in (run["final_response"] or "").lower()
+    actions = [a["action"] for a in client.get("/api/activity", headers=h).json()]
+    assert actions.count("agent.proposal_stale") == 1
+
+    # A later approve click is a 409 conflict and changes nothing.
+    r = client.post(f"/api/ai/proposals/{proposal['id']}/approve", headers=h)
+    assert r.status_code == 409
+    task = client.get(f"/api/tasks/{tid}", headers=h).json()
+    assert task["status"] == "todo"
+    assert task["priority"] == "low"
+    actions = [a["action"] for a in client.get("/api/activity", headers=h).json()]
+    assert actions.count("agent.proposal_stale") == 1
+
+
+def test_pending_create_proposal_turns_stale_on_list_refresh(client, demo, db):
+    """Pending create-task proposal in an archived project shows stale on list refresh, before any approve click."""
+    from app.models import AgentProposal
+
+    h = demo["headers"]
+    pid = demo["project"]["id"]
+    before = len(_project_tasks(client, h, pid))
+    ev = chat(client, h, "Create a task to test list refresh staleness and assign it to Sam.")
+    done = done_event(ev)
+    proposal = [e for e in ev if e["type"] == "proposal"][0]["proposal"]
+    assert proposal["action_type"] == "create_task"
+
+    r = client.patch(f"/api/projects/{pid}", headers=h, json={"status": "archived"})
+    assert r.status_code == 200, r.text
+
+    pending = client.get("/api/ai/proposals?status=pending", headers=h).json()
+    assert [p for p in pending if p["id"] == proposal["id"]] == []
+    listed = client.get("/api/ai/proposals", headers=h).json()
+    row = [p for p in listed if p["id"] == proposal["id"]][0]
+    assert row["status"] == "stale"
+    assert "archived" in (row["error"] or "").lower()
+
+    db.expire_all()
+    assert db.get(AgentProposal, proposal["id"]).status == "stale"
+    assert len(_project_tasks(client, h, pid)) == before
+    run = client.get(f"/api/ai/runs/{done['run_id']}", headers=h).json()
+    assert run["status"] == "completed"
+    assert "re-propose" in (run["final_response"] or "").lower()
+
+
 def test_reconcile_finalizes_executed_proposal_with_paused_run(client, demo, db):
     """(d) Crash-window repair: executed proposal with run still awaiting_approval is finalized by sweep."""
     from app.models import AgentProposal
