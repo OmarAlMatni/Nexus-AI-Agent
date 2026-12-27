@@ -1,0 +1,525 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nexus — Dashboard reference</title>
+<style>
+/* Nexus design system preview — light theme tokens */
+:root {
+  --bg: #f6f6f3;
+  --surface: #ffffff;
+  --surface-2: #f2f2ef;
+  --surface-3: #e8e8e3;
+  --border: #e3e3de;
+  --border-strong: #d3d3cc;
+  --text: #17191c;
+  --text-2: #3c4148;
+  --muted: #6c7178;
+  --faint: #969ba2;
+  --accent: #3d5ad4;
+  --accent-hover: #324bb8;
+  --accent-soft: #eef1fc;
+  --success: #1c7c58;
+  --success-soft: #e7f3ee;
+  --warning: #a86405;
+  --warning-soft: #fbf1e1;
+  --danger: #b9382c;
+  --danger-soft: #faeae8;
+  --blue: #2c6bcb;
+  --blue-soft: #e9f1fb;
+  --radius-sm: 5px;
+  --radius: 7px;
+  --radius-lg: 10px;
+  --shadow-sm: 0 1px 2px rgba(20, 24, 31, 0.04);
+  --shadow-md: 0 8px 24px rgba(20, 24, 31, 0.08), 0 1px 3px rgba(20, 24, 31, 0.05);
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  display: flex;
+  min-height: 100vh;
+}
+svg { display: block; flex-shrink: 0; }
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+a { color: inherit; text-decoration: none; }
+
+/* ---------------------------------------------------------------- Shell */
+.sidebar {
+  width: 232px; flex-shrink: 0; background: #fbfbf9;
+  border-right: 1px solid var(--border);
+  display: flex; flex-direction: column; position: sticky; top: 0; height: 100vh;
+}
+.brand { display: flex; align-items: center; gap: 9px; padding: 16px 16px 14px; }
+.brand-mark {
+  width: 28px; height: 28px; border-radius: 7px; background: var(--accent);
+  color: #fff; display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-size: 15px; letter-spacing: -0.02em;
+}
+.brand-name { font-size: 15px; font-weight: 650; letter-spacing: -0.02em; }
+.brand-sub { font-size: 10px; color: var(--muted); margin-top: -2px; }
+.ws-switch {
+  margin: 0 10px 12px; padding: 7px 9px; display: flex; align-items: center; gap: 8px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+}
+.ws-icon {
+  width: 24px; height: 24px; border-radius: 5px; background: var(--surface-2);
+  border: 1px solid var(--border); display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 600; color: var(--text-2);
+}
+.ws-name { font-size: 12px; font-weight: 550; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-label { font-size: 10px; font-weight: 600; letter-spacing: 0.09em; text-transform: uppercase; color: var(--faint); padding: 4px 18px 6px; }
+.nav { display: flex; flex-direction: column; gap: 1px; padding: 0 8px; flex: 1; }
+.nav a {
+  display: flex; align-items: center; gap: 9px; padding: 7px 9px; border-radius: var(--radius);
+  font-size: 13px; font-weight: 500; color: var(--muted);
+}
+.nav a svg { width: 15px; height: 15px; stroke-width: 1.7; }
+.nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.nav .count {
+  margin-left: auto; font-size: 10px; font-weight: 600; padding: 0 5px; height: 16px;
+  display: inline-flex; align-items: center; border-radius: 4px;
+}
+.count.warn { background: var(--warning-soft); color: var(--warning); }
+.sidebar-foot { border-top: 1px solid var(--border); padding: 10px 12px; display: flex; align-items: center; gap: 8px; }
+.avatar {
+  width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center;
+  font-size: 10px; font-weight: 650; color: #fff; flex-shrink: 0;
+}
+.avatar.sm { width: 20px; height: 20px; font-size: 8px; }
+.who-name { font-size: 12px; font-weight: 550; }
+.who-role { font-size: 10px; color: var(--muted); }
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.topbar {
+  height: 52px; border-bottom: 1px solid var(--border); background: rgba(246, 246, 243, 0.92);
+  display: flex; align-items: center; gap: 10px; padding: 0 28px; position: sticky; top: 0; z-index: 5;
+}
+.crumb { font-size: 12px; color: var(--muted); }
+.crumb b { color: var(--text); font-weight: 550; }
+.topbar .spacer { flex: 1; }
+.icon-btn {
+  width: 30px; height: 30px; border-radius: var(--radius); border: 1px solid var(--border);
+  background: var(--surface); display: inline-flex; align-items: center; justify-content: center;
+  color: var(--muted); position: relative;
+}
+.icon-btn svg { width: 15px; height: 15px; stroke-width: 1.7; }
+.dot-badge {
+  position: absolute; top: -5px; right: -5px; min-width: 15px; height: 15px; padding: 0 3px;
+  border-radius: 99px; font-size: 9px; font-weight: 650; display: inline-flex; align-items: center;
+  justify-content: center; color: #fff; border: 2px solid var(--bg);
+}
+.dot-badge.danger { background: var(--danger); }
+.dot-badge.warn { background: var(--warning); }
+
+.content { padding: 24px 28px 36px; max-width: 1320px; width: 100%; }
+.row { display: flex; gap: 24px; align-items: flex-start; }
+.col { flex: 1; min-width: 0; }
+
+/* ---------------------------------------------------------------- Type */
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+h1 { font-size: 21px; font-weight: 650; letter-spacing: -0.025em; line-height: 1.2; }
+.subtitle { font-size: 12.5px; color: var(--muted); margin-top: 3px; }
+.eyebrow { font-size: 10.5px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.section-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; }
+.section-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+.mono { font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------- Buttons */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
+  border-radius: var(--radius); font-size: 12.5px; font-weight: 550; letter-spacing: -0.005em;
+  white-space: nowrap;
+}
+.btn svg { width: 14px; height: 14px; stroke-width: 1.8; }
+.btn.primary { background: var(--accent); color: #fff; box-shadow: var(--shadow-sm); }
+.btn.secondary { background: var(--surface); border: 1px solid var(--border-strong); color: var(--text); box-shadow: var(--shadow-sm); }
+.btn.ghost { color: var(--text-2); }
+.btn.sm { height: 27px; padding: 0 9px; font-size: 12px; }
+.btn .ai { color: var(--accent); }
+
+/* ---------------------------------------------------------------- Cards */
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
+.panel-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 14px 16px 12px; border-bottom: 1px solid var(--border); }
+.panel-body { padding: 14px 16px; }
+.link { font-size: 12px; font-weight: 550; color: var(--accent); display: inline-flex; align-items: center; gap: 3px; }
+.link svg { width: 12px; height: 12px; }
+
+/* ---------------------------------------------------------------- Badges */
+.badge {
+  display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px; border-radius: 5px;
+  font-size: 11px; font-weight: 550; white-space: nowrap; letter-spacing: 0.005em;
+}
+.badge .dot { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.badge svg { width: 11px; height: 11px; stroke-width: 2; }
+.badge.neutral { background: var(--surface-2); color: var(--muted); }
+.badge.success { background: var(--success-soft); color: var(--success); }
+.badge.warning { background: var(--warning-soft); color: var(--warning); }
+.badge.danger { background: var(--danger-soft); color: var(--danger); }
+.badge.info { background: var(--blue-soft); color: var(--blue); }
+.badge.accent { background: var(--accent-soft); color: var(--accent); }
+.pill { border: 1px solid var(--border); border-radius: 5px; padding: 2px 6px; font-size: 10.5px; color: var(--muted); background: var(--surface-2); }
+
+/* ---------------------------------------------------------------- KPI */
+.kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 20px; }
+.kpi { padding: 14px 16px 13px; }
+.kpi-top { display: flex; align-items: center; justify-content: space-between; }
+.kpi-label { font-size: 11.5px; font-weight: 550; color: var(--muted); }
+.kpi-icon { width: 26px; height: 26px; border-radius: 6px; display: flex; align-items: center; justify-content: center; }
+.kpi-icon svg { width: 14px; height: 14px; stroke-width: 1.8; }
+.kpi-value { font-size: 28px; font-weight: 650; letter-spacing: -0.03em; margin-top: 8px; line-height: 1; font-variant-numeric: tabular-nums; }
+.kpi-hint { font-size: 11px; color: var(--muted); margin-top: 8px; }
+.kpi-hint b { font-weight: 550; color: var(--text-2); }
+.bar-track { height: 5px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 99px; background: var(--accent); }
+
+/* ---------------------------------------------------------------- Dashboard */
+.chart-row { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid #efefec; }
+.chart-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.chart-row:first-child { padding-top: 0; }
+.proj-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+.proj-name { width: 148px; font-size: 12.5px; font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chart-row .bar-track { flex: 1; height: 6px; }
+.pct { width: 38px; text-align: right; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mini-note { font-size: 11px; color: var(--muted); }
+
+.work-row { display: flex; align-items: center; gap: 9px; padding: 8px 0; border-bottom: 1px solid #efefec; }
+.work-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.work-row:first-child { padding-top: 0; }
+.work-name { flex: 1; font-size: 12.5px; font-weight: 500; color: var(--text-2); }
+.work-num { font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; width: 44px; text-align: right; }
+.cap { font-size: 11px; font-weight: 550; width: 68px; text-align: right; }
+.cap.ok { color: var(--success); } .cap.warn { color: var(--warning); } .cap.bad { color: var(--danger); }
+
+.insight { padding: 12px 0; border-bottom: 1px solid #efefec; }
+.insight:first-child { padding-top: 0; } .insight:last-child { border-bottom: 0; padding-bottom: 0; }
+.insight-top { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.insight-title { font-size: 12.5px; font-weight: 600; letter-spacing: -0.005em; }
+.insight-meta { font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+.insight-evidence { margin-top: 6px; display: flex; flex-direction: column; gap: 3px; }
+.insight-evidence span { font-size: 11.5px; color: var(--muted); padding-left: 10px; position: relative; }
+.insight-evidence span::before { content: ""; position: absolute; left: 1px; top: 6px; width: 3px; height: 3px; border-radius: 50%; background: var(--faint); }
+.next-step { margin-top: 8px; font-size: 11.5px; color: var(--text-2); background: var(--surface-2); border-radius: 5px; padding: 6px 8px; }
+.next-step b { font-weight: 600; color: var(--text); }
+
+.deadline-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #efefec; }
+.deadline-row:last-child { border-bottom: 0; padding-bottom: 0; }
+.deadline-row:first-child { padding-top: 0; }
+.date-chip { width: 36px; text-align: center; flex-shrink: 0; }
+.date-chip .d { font-size: 13px; font-weight: 650; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.date-chip .m { font-size: 9.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.date-chip.late .d, .date-chip.late .m { color: var(--danger); }
+.deadline-title { font-size: 12.5px; font-weight: 550; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.deadline-sub { font-size: 11px; color: var(--muted); margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.activity-row { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; font-size: 12px; color: var(--text-2); }
+.activity-row .time { margin-left: auto; font-size: 11px; color: var(--faint); white-space: nowrap; padding-left: 12px; }
+.activity-row b { font-weight: 600; color: var(--text); }
+.act-dot { width: 20px; height: 20px; border-radius: 50%; background: var(--surface-2); display: flex; align-items: center; justify-content: center; color: var(--muted); flex-shrink: 0; margin-top: 0; }
+.act-dot svg { width: 10px; height: 10px; }
+
+/* ---------------------------------------------------------------- AI */
+.ai-layout { display: grid; grid-template-columns: 218px minmax(0, 1fr) 262px; gap: 14px; align-items: start; }
+.conv-item { padding: 8px 9px; border-radius: var(--radius); font-size: 12px; }
+.conv-item.active { background: var(--accent-soft); }
+.conv-item.active .conv-title { color: var(--accent); font-weight: 600; }
+.conv-title { font-weight: 500; color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.conv-meta { display: flex; gap: 6px; align-items: center; font-size: 10.5px; color: var(--muted); margin-top: 2px; }
+.conv-meta .pend { color: var(--warning); background: var(--warning-soft); border-radius: 3px; padding: 0 4px; font-weight: 550; }
+.chat-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+.chat-title { font-size: 13px; font-weight: 600; }
+.chat-sub { font-size: 11px; color: var(--muted); margin-top: 1px; }
+.select { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--radius); font-size: 11.5px; color: var(--text-2); background: var(--surface); }
+.select svg { width: 11px; height: 11px; color: var(--muted); }
+.chat-body { padding: 16px 16px 12px; display: flex; flex-direction: column; gap: 16px; }
+.msg-user { align-self: flex-end; max-width: 78%; background: var(--accent); color: #fff; padding: 9px 12px; border-radius: 10px 10px 4px 10px; font-size: 12.5px; line-height: 1.5; }
+.msg-assistant { display: flex; gap: 9px; }
+.bot-avatar { width: 24px; height: 24px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 1px; }
+.bot-avatar svg { width: 13px; height: 13px; }
+.msg-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 9px; }
+.activity-box { border: 1px solid var(--border); border-radius: var(--radius); background: #fbfbf9; }
+.activity-head { display: flex; align-items: center; justify-content: space-between; padding: 7px 10px; font-size: 11.5px; font-weight: 550; color: var(--text-2); }
+.activity-head span { display: inline-flex; align-items: center; gap: 6px; }
+.activity-head svg { width: 12px; height: 12px; color: var(--muted); }
+.steps { border-top: 1px solid var(--border); padding: 7px 10px; display: flex; flex-direction: column; gap: 5px; }
+.step { display: flex; gap: 7px; font-size: 11.5px; color: var(--text-2); align-items: flex-start; }
+.step svg { width: 11px; height: 11px; margin-top: 2.5px; color: var(--success); }
+.step .muted { color: var(--muted); }
+.md-box { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: 12px 14px; font-size: 12.5px; line-height: 1.6; color: var(--text-2); }
+.md-box p + p { margin-top: 7px; }
+.md-box strong { color: var(--text); font-weight: 600; }
+.md-box ol { margin: 6px 0 0 16px; display: flex; flex-direction: column; gap: 5px; }
+.md-box li strong { font-weight: 600; }
+.findings { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); padding: 11px 13px; }
+.findings-head { display: flex; align-items: center; gap: 7px; margin-bottom: 8px; flex-wrap: wrap; }
+.findings-head .t { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 600; }
+.findings-head svg { width: 12px; height: 12px; color: var(--warning); }
+.findings ul { list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.findings li { font-size: 11.5px; line-height: 1.5; color: var(--muted); }
+.findings li b { color: var(--text-2); font-weight: 550; }
+
+.proposal { border: 1px solid var(--border-strong); border-radius: var(--radius-lg); background: var(--surface); overflow: hidden; box-shadow: var(--shadow-md); }
+.proposal-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; padding: 11px 13px; border-bottom: 1px solid var(--border); }
+.proposal-kind { display: flex; align-items: flex-start; gap: 8px; }
+.prop-icon { width: 26px; height: 26px; border-radius: 6px; background: var(--warning-soft); color: var(--warning); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.prop-icon svg { width: 13px; height: 13px; }
+.proposal-kicker { font-size: 10px; font-weight: 650; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.proposal-title { font-size: 13px; font-weight: 600; letter-spacing: -0.01em; margin-top: 1px; }
+.proposal-body { padding: 11px 13px; display: flex; flex-direction: column; gap: 10px; }
+.meta-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 11.5px; }
+.meta-grid .k { color: var(--muted); }
+.meta-grid .v { font-weight: 550; color: var(--text); }
+.diff { border: 1px solid var(--border); border-radius: var(--radius); }
+.diff-row { display: grid; grid-template-columns: 96px 1fr; padding: 7px 10px; border-bottom: 1px solid var(--border); font-size: 12px; align-items: center; }
+.diff-row:last-child { border-bottom: 0; }
+.diff-row .k { color: var(--muted); font-size: 11.5px; }
+.diff-val { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.old { color: var(--faint); text-decoration: line-through; font-size: 11.5px; }
+.arrow { color: var(--faint); font-size: 11px; }
+.new { color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 1px 6px; font-weight: 550; font-size: 11.5px; }
+.why { font-size: 11.5px; color: var(--muted); line-height: 1.5; }
+.why b { color: var(--text-2); font-weight: 600; }
+.proposal-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 13px; border-top: 1px solid var(--border); background: #fbfbf9; }
+.expires { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; color: var(--muted); }
+.expires svg { width: 11px; height: 11px; }
+.actions { display: flex; gap: 7px; }
+.chat-foot { border-top: 1px solid var(--border); padding: 10px 12px 9px; background: #fbfbf9; border-radius: 0 0 var(--radius-lg) var(--radius-lg); }
+.pending-strip { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--warning); background: var(--warning-soft); border-radius: 5px; padding: 6px 9px; margin-bottom: 9px; }
+.pending-strip svg { width: 12px; height: 12px; }
+.composer { display: flex; gap: 8px; align-items: flex-end; }
+.composer .field { flex: 1; min-height: 42px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface); padding: 10px 11px; font-size: 12px; color: var(--faint); display: flex; align-items: center; }
+.chat-foot .hint { font-size: 10.5px; color: var(--faint); margin-top: 7px; }
+.side-card .panel-body { padding: 11px 13px; }
+.sug {
+  display: block; width: 100%; text-align: left; border: 1px solid var(--border); border-radius: var(--radius);
+  padding: 7px 9px; font-size: 11.5px; color: var(--text-2); background: #fbfbf9; margin-top: 6px; line-height: 1.4;
+}
+.help-step { display: flex; gap: 8px; font-size: 11.5px; color: var(--muted); line-height: 1.45; margin-top: 8px; }
+.help-step .n { width: 16px; height: 16px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font-size: 9.5px; font-weight: 650; display: flex; align-items: center; justify-content: center; flex-shrink: 0; margin-top: 0.5px; }
+
+/* ---------------------------------------------------------------- Project */
+.proj-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 16px; }
+.proj-title-row { display: flex; align-items: center; gap: 11px; }
+.proj-key { width: 38px; height: 38px; border-radius: 8px; background: #fff; border: 1px solid var(--border-strong); display: flex; align-items: center; justify-content: center; font-weight: 650; font-size: 11px; letter-spacing: 0.02em; color: var(--text-2); }
+.badge-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.meta-inline { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--muted); margin-left: 4px; }
+.meta-inline svg { width: 12px; height: 12px; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+.tab { padding: 8px 11px; font-size: 12.5px; font-weight: 500; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
+.tab.active { color: var(--text); font-weight: 600; border-bottom-color: var(--accent); }
+.grid-2-1 { display: grid; grid-template-columns: minmax(0, 1fr) 288px; gap: 16px; align-items: start; }
+.progress-big { display: flex; align-items: flex-end; justify-content: space-between; margin-top: 4px; }
+.progress-big .num { font-size: 30px; font-weight: 650; letter-spacing: -0.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+.progress-big .note { font-size: 11.5px; color: var(--muted); }
+.stat-tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 14px; }
+.tile { background: #fbfbf9; border: 1px solid var(--border); border-radius: var(--radius); padding: 9px 10px; }
+.tile .k { font-size: 10px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); }
+.tile .v { font-size: 19px; font-weight: 650; letter-spacing: -0.02em; margin-top: 3px; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.tile .v.danger { color: var(--danger); }
+table { width: 100%; border-collapse: collapse; }
+thead th { text-align: left; font-size: 10px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; color: var(--muted); padding: 8px 10px; border-bottom: 1px solid var(--border); background: #fbfbf9; white-space: nowrap; }
+tbody td { padding: 8px 10px; border-bottom: 1px solid #efefec; font-size: 12px; vertical-align: middle; }
+tbody tr:last-child td { border-bottom: 0; }
+.task-name { font-weight: 500; color: var(--text); }
+.task-flags { display: inline-flex; gap: 4px; margin-left: 5px; color: var(--warning); vertical-align: -1px; }
+.task-flags svg { width: 11px; height: 11px; display: inline; }
+.task-flags .crit { color: var(--danger); }
+.status-dot { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); font-size: 12px; }
+.status-dot i { width: 6px; height: 6px; border-radius: 50%; display: inline-block; }
+.assignee { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
+.due-late { color: var(--danger); font-weight: 550; }
+.due-warn { color: var(--warning); font-weight: 550; }
+.member-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-bottom: 1px solid #efefec; }
+.member-row:last-of-type { border-bottom: 0; }
+.member-row .nm { font-size: 12px; font-weight: 550; }
+.member-row .sub { font-size: 10.5px; color: var(--muted); margin-top: 1px; }
+.member-row .open { margin-left: auto; font-size: 11px; color: var(--muted); white-space: nowrap; }
+.health-score { display: flex; align-items: center; gap: 10px; }
+.ring { width: 44px; height: 44px; flex-shrink: 0; }
+.health-summary { font-size: 11.5px; color: var(--muted); line-height: 1.55; margin-top: 9px; }
+.desc-text { font-size: 12.5px; color: var(--text-2); line-height: 1.6; }
+.stack + .stack { margin-top: 16px; }
+
+</style>
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand">
+    <span class="brand-mark">N</span>
+    <div><div class="brand-name">Nexus</div><div class="brand-sub">AI Project Intelligence</div></div>
+  </div>
+  <div class="ws-switch">
+    <span class="ws-icon">N</span><span class="ws-name">Nexus Demo</span>
+    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="#6c7178" stroke-width="2"><path d="m7 15 5 5 5-5M7 9l5-5 5 5"/></svg>
+  </div>
+  <div class="nav-label">Workspace</div>
+  <nav class="nav">
+    <a class="active" href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>Overview</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>Projects</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="m9 11 3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>My Tasks</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg>AI Assistant <span class="count warn">1</span></a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Reports</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M3 12h4l2.5 7 5-14 2.5 7h4"/></svg>Activity</a>
+    <a href="#"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34h.01a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87v.01a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z"/></svg>Settings</a>
+  </nav>
+  <div class="sidebar-foot">
+    <span class="avatar" style="background:#4a5fd0">OA</span>
+    <div><div class="who-name">Omar AlMatni</div><div class="who-role">Owner</div></div>
+  </div>
+</aside>
+
+<div class="main">
+  <header class="topbar">
+    <span class="crumb">Overview</span>
+    <span class="spacer"></span>
+    <a class="icon-btn" href="#" aria-label="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M6 8a6 6 0 1 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg><span class="dot-badge danger">3</span></a>
+    <a class="icon-btn" href="#" aria-label="Toggle theme"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></a>
+    <span class="avatar" style="background:#4a5fd0">OA</span>
+  </header>
+
+  <main class="content">
+    <div class="page-head">
+      <div>
+        <h1>Good morning, Omar</h1>
+        <p class="subtitle">Portfolio health, workload and AI insights calculated from your workspace data.</p>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button class="btn secondary"><svg class="ai" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg>Ask the AI project manager</button>
+        <button class="btn primary"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 5v14M5 12h14"/></svg>New project</button>
+      </div>
+    </div>
+
+    <div class="kpi-grid">
+      <div class="panel kpi">
+        <div class="kpi-top"><span class="kpi-label">Active projects</span><span class="kpi-icon" style="background:var(--accent-soft);color:var(--accent)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></span></div>
+        <div class="kpi-value">5</div>
+        <div class="kpi-hint"><b>5</b> in workspace</div>
+      </div>
+      <div class="panel kpi">
+        <div class="kpi-top"><span class="kpi-label">Completed tasks</span><span class="kpi-icon" style="background:var(--success-soft);color:var(--success)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.2 2.4 2.4 4.6-4.8"/></svg></span></div>
+        <div class="kpi-value">24</div>
+        <div class="kpi-hint"><b>+6</b> in the last 7 days</div>
+      </div>
+      <div class="panel kpi">
+        <div class="kpi-top"><span class="kpi-label">Overdue tasks</span><span class="kpi-icon" style="background:var(--danger-soft);color:var(--danger)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10.3 3.9 2.4 17.5A2 2 0 0 0 4.1 20.5h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4M12 17h.01"/></svg></span></div>
+        <div class="kpi-value">3</div>
+        <div class="kpi-hint"><b>3</b> need attention</div>
+      </div>
+      <div class="panel kpi">
+        <div class="kpi-top"><span class="kpi-label">Project completion</span><span class="kpi-icon" style="background:var(--surface-2);color:var(--muted)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="m3 17 6-6 4 4 8-8"/><path d="M15 7h6v6"/></svg></span></div>
+        <div class="kpi-value">62%</div>
+        <div class="bar-track" style="margin-top:9px"><div class="bar-fill" style="width:62%"></div></div>
+        <div class="kpi-hint"><b>24</b> of <b>39</b> tasks · 7 in progress</div>
+      </div>
+    </div>
+
+    <div class="row" style="margin-bottom:16px">
+      <div class="col panel">
+        <div class="panel-head">
+          <div><div class="section-title">Project progress</div><div class="section-sub">Completion of active projects</div></div>
+          <a class="link" href="#">All projects <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        </div>
+        <div class="panel-body">
+          <div class="chart-row"><span class="proj-dot" style="background:#3d5ad4"></span><span class="proj-name">Website Redesign</span><div class="bar-track"><div class="bar-fill" style="width:68%;background:#3d5ad4"></div></div><span class="pct">68%</span></div>
+          <div class="chart-row"><span class="proj-dot" style="background:#1c7c58"></span><span class="proj-name">Mobile App v2</span><div class="bar-track"><div class="bar-fill" style="width:45%;background:#1c7c58"></div></div><span class="pct">45%</span></div>
+          <div class="chart-row"><span class="proj-dot" style="background:#a86405"></span><span class="proj-name">Q4 Marketing Site</span><div class="bar-track"><div class="bar-fill" style="width:30%;background:#a86405"></div></div><span class="pct">30%</span></div>
+          <div class="chart-row"><span class="proj-dot" style="background:#b9382c"></span><span class="proj-name">API Platform Migration</span><div class="bar-track"><div class="bar-fill" style="width:14%;background:#b9382c"></div></div><span class="pct">14%</span></div>
+        </div>
+      </div>
+      <div class="col panel">
+        <div class="panel-head">
+          <div><div class="section-title">Team workload</div><div class="section-sub">Open tasks per member · in progress · other open · overdue</div></div>
+          <a class="link" href="#">My tasks <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+        </div>
+        <div class="panel-body">
+          <div class="work-row"><span class="avatar sm" style="background:#4a5fd0">OA</span><span class="work-name">Omar AlMatni</span><span class="work-num">6 open</span><span class="cap ok">Balanced</span></div>
+          <div class="work-row"><span class="avatar sm" style="background:#1c7c58">SC</span><span class="work-name">Sarah Chen</span><span class="work-num">8 open</span><span class="cap warn">High load</span></div>
+          <div class="work-row"><span class="avatar sm" style="background:#a86405">ML</span><span class="work-name">Maya Lopez</span><span class="work-num">9 open</span><span class="cap bad">Overloaded</span></div>
+          <div class="work-row"><span class="avatar sm" style="background:#2c6bcb">DK</span><span class="work-name">Daniel Kim</span><span class="work-num">3 open</span><span class="cap" style="color:var(--muted)">Idle</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="row" style="margin-bottom:16px">
+      <div class="col panel" style="flex:1.62">
+        <div class="panel-head">
+          <div><div class="section-title">Project insights</div><div class="section-sub">Rule-based findings across active projects. Risk levels are calculated, not predictions.</div></div>
+          <span class="badge neutral">Calculated by rules engine</span>
+        </div>
+        <div class="panel-body" style="padding-top:12px">
+          <div class="insight">
+            <div class="insight-top"><span class="badge danger">Critical</span><span class="badge neutral"><i class="dot" style="background:#3d5ad4"></i>Website Redesign</span></div>
+            <div class="insight-title">2 tasks are past their due date in Website Redesign</div>
+            <div class="insight-evidence"><span>“QA new navigation on Safari” is 3 days overdue</span><span>“Fix responsive header on tablet” is 1 day overdue</span></div>
+            <div class="next-step"><b>Next step:</b> Reassign the overdue tasks or move their due dates, then re-run the health check.</div>
+          </div>
+          <div class="insight">
+            <div class="insight-top"><span class="badge warning">High</span><span class="badge neutral"><i class="dot" style="background:#a86405"></i>Mobile App v2</span></div>
+            <div class="insight-title">Maya Lopez has 9 open tasks across 2 projects</div>
+            <div class="insight-evidence"><span>Workload is above the balanced range (4–6 open tasks)</span><span>3 of those tasks are due in the next 7 days</span></div>
+            <div class="next-step"><b>Next step:</b> Move 2 or 3 tasks to Daniel Kim, who has 3 open tasks.</div>
+          </div>
+          <div class="insight">
+            <div class="insight-top"><span class="badge info">Low</span><span class="badge neutral"><i class="dot" style="background:#b9382c"></i>API Platform Migration</span></div>
+            <div class="insight-title">API Platform Migration is 14% complete with a deadline in 12 days</div>
+            <div class="insight-evidence"><span>6 of 7 tasks are still open</span></div>
+            <div class="next-step"><b>Next step:</b> Ask the AI assistant to suggest priorities for this project.</div>
+          </div>
+        </div>
+      </div>
+      <div class="col panel">
+        <div class="panel-head">
+          <div><div class="section-title">Upcoming deadlines</div><div class="section-sub">Overdue and next 7 days</div></div>
+        </div>
+        <div class="panel-body" style="padding-top:12px">
+          <div class="deadline-row">
+            <div class="date-chip late"><div class="d">23</div><div class="m">Dec</div></div>
+            <div style="min-width:0"><div class="deadline-title">QA new navigation on Safari</div><div class="deadline-sub">Website Redesign · Omar AlMatni</div></div>
+            <span class="badge danger" style="margin-left:auto">Urgent</span>
+          </div>
+          <div class="deadline-row">
+            <div class="date-chip late"><div class="d">25</div><div class="m">Dec</div></div>
+            <div style="min-width:0"><div class="deadline-title">Fix responsive header on tablet</div><div class="deadline-sub">Website Redesign · Sarah Chen</div></div>
+            <span class="badge warning" style="margin-left:auto">High</span>
+          </div>
+          <div class="deadline-row">
+            <div class="date-chip"><div class="d">28</div><div class="m">Dec</div></div>
+            <div style="min-width:0"><div class="deadline-title">Offline sync conflict resolution</div><div class="deadline-sub">Mobile App v2 · Maya Lopez</div></div>
+            <span class="badge warning" style="margin-left:auto">High</span>
+          </div>
+          <div class="deadline-row">
+            <div class="date-chip"><div class="d">30</div><div class="m">Dec</div></div>
+            <div style="min-width:0"><div class="deadline-title">Draft API migration runbook</div><div class="deadline-sub">API Platform Migration · Daniel Kim</div></div>
+            <span class="badge info" style="margin-left:auto">Medium</span>
+          </div>
+          <div class="deadline-row">
+            <div class="date-chip"><div class="d">02</div><div class="m">Jan</div></div>
+            <div style="min-width:0"><div class="deadline-title">Review Q4 landing page copy</div><div class="deadline-sub">Q4 Marketing Site · Sarah Chen</div></div>
+            <span class="badge info" style="margin-left:auto">Medium</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <div><div class="section-title">Recent activity</div><div class="section-sub">Project, task and AI actions in this workspace</div></div>
+        <a class="link" href="#">View all <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a>
+      </div>
+      <div class="panel-body" style="padding-top:8px;padding-bottom:10px">
+        <div class="activity-row"><span class="act-dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20v-6M6 20V10M18 20V4"/></svg></span><span><b>Sarah Chen</b> moved “API rate limiting” to Done in API Platform Migration</span><span class="time">12m ago</span></div>
+        <div class="activity-row"><span class="act-dot" style="background:var(--accent-soft);color:var(--accent)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z"/></svg></span><span><b>AI assistant</b> proposed “Update task — Offline sync conflict resolution” in Mobile App v2</span><span class="time">38m ago</span></div>
+        <div class="activity-row"><span class="act-dot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5v14"/></svg></span><span><b>Omar AlMatni</b> created task “Draft API migration runbook” in API Platform Migration</span><span class="time">2h ago</span></div>
+        <div class="activity-row"><span class="act-dot" style="background:var(--success-soft);color:var(--success)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m5 12 5 5L20 7"/></svg></span><span><b>Omar AlMatni</b> approved and executed a proposal: Create task “QA new navigation on Safari”</span><span class="time">1d ago</span></div>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>
