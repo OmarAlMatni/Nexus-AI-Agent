@@ -9,15 +9,15 @@ type ButtonVariant = "primary" | "secondary" | "ghost" | "outline" | "danger";
 type ButtonSize = "sm" | "md" | "icon";
 
 const buttonVariants: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-on-accent hover:bg-primary-hover shadow-sm shadow-primary/25",
-  secondary: "bg-surface-2 text-foreground hover:bg-surface-3 border border-border",
-  ghost: "text-muted hover:text-foreground hover:bg-surface-2",
-  outline: "border border-border bg-surface/40 text-foreground hover:bg-surface-2 hover:border-border",
-  danger: "bg-danger text-on-accent hover:bg-danger/90 shadow-sm shadow-danger/20",
+  primary: "bg-primary text-on-accent hover:bg-primary-hover shadow-sm shadow-black/[0.04]",
+  secondary: "bg-surface text-foreground border border-border-strong hover:bg-surface-2 shadow-sm shadow-black/[0.04]",
+  ghost: "text-foreground-2 hover:text-foreground hover:bg-surface-2",
+  outline: "border border-border bg-surface text-foreground hover:bg-surface-2 hover:border-border-strong",
+  danger: "bg-danger text-on-accent hover:bg-danger/90",
 };
 const buttonSizes: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-xs gap-1.5",
-  md: "h-9 px-4 text-sm gap-2",
+  sm: "h-7 px-2.5 text-xs gap-1.5",
+  md: "h-8 px-3 text-[12.5px] gap-1.5",
   icon: "h-8 w-8 justify-center",
 };
 
@@ -36,7 +36,7 @@ export function Button({
       type={type}
       disabled={disabled || loading}
       className={cn(
-        "inline-flex items-center justify-center rounded-lg font-medium tracking-[-0.01em] transition-all duration-150 active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50",
+        "inline-flex items-center justify-center whitespace-nowrap rounded-lg font-medium tracking-[-0.005em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:h-3.5 [&_svg]:w-3.5 [&_svg]:shrink-0",
         buttonVariants[variant],
         buttonSizes[size],
         className
@@ -52,7 +52,7 @@ export function Button({
 /* ------------------------------------------------------------------ Card */
 export function Card({ className, children, ...props }: React.HTMLAttributes<HTMLDivElement>) {
   return (
-    <div className={cn("rounded-2xl border border-border bg-surface shadow-card", className)} {...props}>
+    <div className={cn("rounded-xl border border-border bg-surface shadow-card", className)} {...props}>
       {children}
     </div>
   );
@@ -70,10 +70,10 @@ export function CardHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-wrap items-start justify-between gap-3 border-b border-border/80 px-5 py-4", className)}>
+    <div className={cn("flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3.5", className)}>
       <div className="min-w-0">
-        <h3 className="text-sm font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
-        {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
+        <h3 className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">{title}</h3>
+        {description && <p className="mt-0.5 text-[11.5px] text-muted">{description}</p>}
       </div>
       {action}
     </div>
@@ -119,7 +119,7 @@ export const Textarea = ({ className, ...props }: React.TextareaHTMLAttributes<H
 );
 
 export const Select = ({ className, children, ...props }: React.SelectHTMLAttributes<HTMLSelectElement>) => (
-  <select className={cn("input appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%238A94A8%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:12px] bg-[right_0.75rem_center] bg-no-repeat pr-8", className)} {...props}>
+  <select className={cn("input appearance-none bg-[url('data:image/svg+xml;utf8,<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%2212%22 height=%2212%22 viewBox=%220 0 24 24%22 fill=%22none%22 stroke=%22%236C7178%22 stroke-width=%222%22><path d=%22m6 9 6 6 6-6%22/></svg>')] bg-[length:12px] bg-[right_0.6rem_center] bg-no-repeat pr-7", className)} {...props}>
     {children}
   </select>
 );
@@ -128,7 +128,7 @@ export const Select = ({ className, children, ...props }: React.SelectHTMLAttrib
 export function Badge({
   children,
   color = "rgb(var(--muted))",
-  bg = "rgb(var(--muted) / 0.14)",
+  bg = "rgb(var(--muted) / 0.12)",
   className,
   dot = false,
   title,
@@ -142,24 +142,21 @@ export function Badge({
 }) {
   return (
     <span
-      className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-medium leading-5 ring-1 ring-inset ring-black/[0.04] dark:ring-white/[0.06]",
-        className
-      )}
+      className={cn("inline-flex h-5 items-center gap-[5px] whitespace-nowrap rounded-md px-[7px] text-[11px] font-medium leading-none tracking-[0.005em]", className)}
       style={{ color, backgroundColor: bg }}
       title={title}
     >
-      {dot && <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: color }} />}
+      {dot && <span className="h-[5px] w-[5px] shrink-0 rounded-full" style={{ backgroundColor: color }} />}
       {children}
     </span>
   );
 }
 
-export function Avatar({ name, color, size = 28, className }: { name?: string | null; color?: string | null; size?: number; className?: string }) {
+export function Avatar({ name, color, size = 26, className }: { name?: string | null; color?: string | null; size?: number; className?: string }) {
   return (
     <span
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white shadow-sm", className)}
-      style={{ width: size, height: size, backgroundColor: color || "rgb(var(--primary))", fontSize: Math.max(9, size * 0.38) }}
+      className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white", className)}
+      style={{ width: size, height: size, backgroundColor: color || "rgb(var(--primary))", fontSize: Math.max(8, size * 0.38) }}
       title={name || undefined}
       aria-label={name || "Unassigned"}
     >
@@ -170,7 +167,7 @@ export function Avatar({ name, color, size = 28, className }: { name?: string | 
 
 export function ProgressBar({ value, color = "rgb(var(--primary))", className }: { value: number; color?: string; className?: string }) {
   return (
-    <div className={cn("h-1.5 w-full overflow-hidden rounded-full bg-surface-3/70", className)} role="progressbar" aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
+    <div className={cn("h-1.5 w-full overflow-hidden rounded-full bg-surface-3", className)} role="progressbar" aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={100}>
       <div className="h-full rounded-full transition-all duration-500" style={{ width: `${Math.max(0, Math.min(100, value))}%`, backgroundColor: color }} />
     </div>
   );
@@ -182,7 +179,7 @@ export function Spinner({ className }: { className?: string }) {
 }
 
 export function Skeleton({ className }: { className?: string }) {
-  return <div className={cn("animate-pulse rounded-xl bg-surface-2", className)} />;
+  return <div className={cn("animate-pulse rounded-lg bg-surface-2", className)} />;
 }
 
 export function EmptyState({
@@ -199,20 +196,20 @@ export function EmptyState({
   className?: string;
 }) {
   return (
-    <div className={cn("flex flex-col items-center justify-center rounded-2xl border border-dashed border-border/90 bg-surface/40 px-6 py-12 text-center", className)}>
-      <div className="mb-3.5 flex h-11 w-11 items-center justify-center rounded-2xl bg-surface-2 text-muted ring-1 ring-inset ring-border">{icon || <Inbox className="h-5 w-5" />}</div>
-      <p className="text-sm font-medium text-foreground">{title}</p>
+    <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-subtle/60 px-6 py-10 text-center", className)}>
+      <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg bg-surface-2 text-muted">{icon || <Inbox className="h-5 w-5" />}</div>
+      <p className="text-[13px] font-medium text-foreground">{title}</p>
       {description && <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted">{description}</p>}
-      {action && <div className="mt-5">{action}</div>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
 
 export function ErrorState({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div className="flex flex-col items-center justify-center rounded-2xl border border-danger/30 bg-danger/5 px-6 py-10 text-center">
+    <div className="flex flex-col items-center justify-center rounded-xl border border-danger/30 bg-danger/5 px-6 py-10 text-center">
       <AlertTriangle className="mb-2 h-5 w-5 text-danger" />
-      <p className="text-sm font-medium text-foreground">Something went wrong</p>
+      <p className="text-[13px] font-medium text-foreground">Something went wrong</p>
       <p className="mt-1 max-w-md text-xs text-muted">{message}</p>
       {onRetry && (
         <Button variant="secondary" size="sm" className="mt-4" onClick={onRetry}>
@@ -258,19 +255,19 @@ export function Dialog({
   if (!open) return null;
   const widths = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" };
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-slate-950/55 p-4 backdrop-blur-[2px] sm:items-center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cn("my-8 w-full animate-scale-in rounded-2xl border border-border bg-surface shadow-pop", widths[size])}>
-        <div className="flex items-start justify-between gap-4 border-b border-border/80 px-5 py-4">
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 sm:items-center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cn("my-8 w-full animate-scale-in rounded-xl border border-border bg-surface shadow-pop", widths[size])}>
+        <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-3.5">
           <div>
-            <h2 className="text-base font-semibold tracking-[-0.01em] text-foreground">{title}</h2>
+            <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">{title}</h2>
             {description && <p className="mt-0.5 text-xs text-muted">{description}</p>}
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground" aria-label="Close dialog">
+          <button onClick={onClose} className="rounded-md p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground" aria-label="Close dialog">
             <X className="h-4 w-4" />
           </button>
         </div>
-        <div className="max-h-[70vh] overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-2xl border-t border-border/80 bg-surface-2/40 px-5 py-3.5">{footer}</div>}
+        <div className="max-h-[70vh] overflow-y-auto px-4 py-4">{children}</div>
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border bg-subtle px-4 py-3">{footer}</div>}
       </div>
     </div>
   );
@@ -319,12 +316,12 @@ export function Dropdown({
   }, [open]);
   return (
     <div ref={ref} className={cn("relative", className)}>
-      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-center rounded-lg text-left transition hover:bg-surface-2/70" aria-haspopup="menu" aria-expanded={open}>
+      <button type="button" onClick={() => setOpen((v) => !v)} className="flex w-full items-center rounded-lg text-left transition hover:bg-surface-2" aria-haspopup="menu" aria-expanded={open}>
         {trigger}
       </button>
       {open && (
-        <div role="menu" className={cn("absolute z-40 mt-2 animate-scale-in overflow-hidden rounded-xl border border-border bg-surface shadow-pop", width, align === "right" ? "right-0" : "left-0")}>
-          {header && <div className="border-b border-border/80 px-3 py-2.5">{header}</div>}
+        <div role="menu" className={cn("absolute z-40 mt-1.5 animate-scale-in overflow-hidden rounded-xl border border-border bg-surface shadow-pop", width, align === "right" ? "right-0" : "left-0")}>
+          {header && <div className="border-b border-border px-3 py-2.5">{header}</div>}
           <div className="p-1.5">
             {items.map((item, idx) => (
               <button
@@ -337,9 +334,9 @@ export function Dropdown({
                   item.onClick();
                 }}
                 className={cn(
-                  "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-sm transition disabled:opacity-50",
+                  "flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-left text-[13px] transition disabled:opacity-50",
                   item.danger ? "text-danger hover:bg-danger/10" : "text-foreground hover:bg-surface-2",
-                  item.active && "bg-primary/10 text-primary"
+                  item.active && "bg-primary-muted text-primary"
                 )}
               >
                 {item.icon && <span className="shrink-0 text-muted">{item.icon}</span>}
@@ -361,7 +358,7 @@ export function ChevronTrigger({ children }: { children: React.ReactNode }) {
   return (
     <span className="flex w-full items-center gap-2">
       <span className="min-w-0 flex-1">{children}</span>
-      <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted" />
+      <ChevronDown className="h-3 w-3 shrink-0 text-muted" />
     </span>
   );
 }
@@ -379,7 +376,7 @@ export function Tabs({ value, onChange, children, className }: { value: string; 
 
 export function TabList({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div role="tablist" className={cn("inline-flex flex-wrap gap-1 rounded-xl border border-border bg-surface p-1 shadow-card", className)}>
+    <div role="tablist" className={cn("flex gap-0.5 overflow-x-auto border-b border-border", className)}>
       {children}
     </div>
   );
@@ -395,8 +392,8 @@ export function Tab({ value, children }: { value: string; children: React.ReactN
       aria-selected={active}
       onClick={() => ctx?.onChange(value)}
       className={cn(
-        "rounded-lg px-3 py-1.5 text-sm font-medium transition-all duration-150",
-        active ? "bg-primary text-on-accent shadow-sm shadow-primary/25" : "text-muted hover:bg-surface-2 hover:text-foreground"
+        "-mb-px whitespace-nowrap border-b-2 border-transparent px-2.5 py-2 text-[12.5px] font-medium transition-colors duration-150 hover:text-foreground",
+        active ? "border-primary font-semibold text-foreground" : "text-muted"
       )}
     >
       {children}
@@ -429,18 +426,16 @@ export function StatCard({
     success: "text-success bg-success/10",
     warning: "text-warning bg-warning/10",
     danger: "text-danger bg-danger/10",
-    primary: "text-primary bg-primary/10",
+    primary: "text-primary bg-primary-muted",
   };
   return (
-    <Card className="p-4 transition-colors hover:border-primary/30">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-muted">{label}</p>
-          <p className="mt-2 text-[26px] font-semibold leading-none tracking-tight text-foreground tabular-nums">{value}</p>
-          {hint && <p className="mt-2 text-xs text-muted">{hint}</p>}
-        </div>
-        {icon && <div className={cn("flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset ring-black/[0.04] dark:ring-white/[0.06]", tones[tone])}>{icon}</div>}
+    <Card className="px-4 py-3.5">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-[11.5px] font-medium text-muted">{label}</p>
+        {icon && <span className={cn("flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-md [&_svg]:h-3.5 [&_svg]:w-3.5", tones[tone])}>{icon}</span>}
       </div>
+      <p className="mt-2 text-[28px] font-semibold leading-none tracking-[-0.03em] text-foreground tabular-nums">{value}</p>
+      {hint && <p className="mt-2 text-[11px] text-muted">{hint}</p>}
     </Card>
   );
 }

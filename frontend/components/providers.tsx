@@ -15,7 +15,7 @@ function ThemedToaster() {
           background: "rgb(var(--surface))",
           border: "1px solid rgb(var(--border))",
           color: "rgb(var(--foreground))",
-          borderRadius: "12px",
+          borderRadius: "8px",
           boxShadow: "var(--shadow-pop)",
         },
       }}

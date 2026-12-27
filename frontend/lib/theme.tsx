@@ -13,11 +13,11 @@ function applyTheme(theme: Theme) {
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#0B0E16" : "#F5F6FB");
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#0F1013" : "#F6F6F3");
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
-  const [theme, setThemeState] = useState<Theme>("dark");
+  const [theme, setThemeState] = useState<Theme>("light");
 
   useEffect(() => {
     let stored: string | null = null;
@@ -26,7 +26,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     } catch {
       /* storage unavailable */
     }
-    const initial: Theme = stored === "light" || stored === "dark" ? stored : "dark";
+    const initial: Theme = stored === "dark" ? "dark" : "light";
     setThemeState(initial);
     applyTheme(initial);
   }, []);
@@ -53,42 +53,42 @@ export function useTheme() {
 }
 
 export const CHART_SERIES = {
-  primary: "#6C5CE7",
-  warning: "#E3A018",
-  danger: "#E05A5A",
-  success: "#14A67F",
-  blue: "#3B82F6",
+  primary: "#3D5AD4",
+  warning: "#A86405",
+  danger: "#B9382C",
+  success: "#1C7C58",
+  blue: "#2C6BCB",
 };
 
 const DARK_CHART = {
-  grid: "#26304A",
-  tick: "#8E98AC",
-  label: "#E9EDF6",
-  track: "#1A2030",
+  grid: "#2A2D34",
+  tick: "#8C929B",
+  label: "#E9EBEE",
+  track: "#1F2126",
   cursor: { fill: "rgba(255,255,255,0.035)" },
   tooltip: {
-    background: "#121723",
-    border: "1px solid #263043",
-    borderRadius: 12,
+    background: "#17191D",
+    border: "1px solid #2A2D34",
+    borderRadius: 8,
     fontSize: 12,
-    color: "#E9EDF6",
-    boxShadow: "0 16px 40px rgba(0,0,0,0.5)",
+    color: "#E9EBEE",
+    boxShadow: "0 10px 28px rgba(0,0,0,0.5)",
   },
 };
 
 const LIGHT_CHART = {
-  grid: "#E3E8F1",
-  tick: "#647084",
-  label: "#141B2D",
-  track: "#EDF0F7",
-  cursor: { fill: "rgba(15,23,42,0.035)" },
+  grid: "#E3E3DE",
+  tick: "#6C7178",
+  label: "#17191C",
+  track: "#E8E8E3",
+  cursor: { fill: "rgba(20,24,31,0.035)" },
   tooltip: {
     background: "#FFFFFF",
-    border: "1px solid #DFE4EE",
-    borderRadius: 12,
+    border: "1px solid #E3E3DE",
+    borderRadius: 8,
     fontSize: 12,
-    color: "#141B2D",
-    boxShadow: "0 16px 40px rgba(16,24,40,0.12)",
+    color: "#17191C",
+    boxShadow: "0 8px 24px rgba(20,24,31,0.08)",
   },
 };
 
