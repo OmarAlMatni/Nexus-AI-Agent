@@ -58,6 +58,20 @@ app.add_middleware(
 )
 register_error_handlers(app)
 
+
+@app.middleware("http")
+async def eval_cassette_scenario(request, call_next):
+    """Let the eval harness choose the cassette scenario per request (X-Eval-Scenario).
+
+    The key stays set until the next request that carries the header (the eval harness
+    runs scenarios one at a time), because the chat worker thread calls the model after
+    this middleware returns the streaming response.
+    """
+    scenario = request.headers.get("x-eval-scenario")
+    if scenario and llm.cassette_mode() != "off":
+        llm.set_eval_scenario(scenario)
+    return await call_next(request)
+
 app.include_router(auth.router, prefix="/api")
 app.include_router(workspaces.router, prefix="/api")
 app.include_router(projects.router, prefix="/api")

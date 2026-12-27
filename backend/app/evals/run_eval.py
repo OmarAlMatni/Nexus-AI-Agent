@@ -13,31 +13,55 @@ Every scenario checks:
 - response quality heuristic (length, structure, no internal errors, no raw JSON)
 
 The benchmark runs in offline mode (deterministic rule-based planner and response
-composer, real database tools and real risk engine) so it needs no API key. Set
-GEMINI_API_KEY and EVAL_LLM_MODE=llm to benchmark the LLM path instead; the same checks
-apply to the LLM output.
+composer, real database tools and real risk engine) so it needs no API key.
+
+LLM mode (`--llm`, or `--record` to record cassettes first) follows the same workspace
+setup, HTTP flow and 27 scenarios, but starts the API in a separate process with
+LLM_MODE=llm and EVAL_CASSETTE_MODE=replay (or record). The harness sends
+`X-Eval-Scenario: <scenario id>` on every chat request; the server answers each model
+call from `backend/evals/cassettes/<scenario>.json`, so replay needs no API key and
+makes zero Gemini calls. `--record` is the only way to write cassettes; re-recording
+changes the cassette files, which then show up as a reviewable git diff.
+
+LLM scenarios are scored on structured fields only (intent, tool set, proposal payload,
+approval workflow, unsafe writes, grounding), never on exact prose. In LLM mode the
+report also lists tool-selection precision/recall, grounding counts, pipeline latency
+p50/p95 and the recorded token usage and cost estimate.
 
 Usage:
     cd backend
-    .venv/Scripts/python.exe -m app.evals.run_eval
+    .venv/Scripts/python.exe -m app.evals.run_eval              # offline, in-process
+    .venv/Scripts/python.exe -m app.evals.run_eval --record     # record Gemini cassettes
+    .venv/Scripts/python.exe -m app.evals.run_eval --llm        # replay from cassettes
 
-Writes docs/EVALUATION.md and exits non-zero if any scenario fails.
+Writes docs/EVALUATION.md and exits non-zero if any scenario fails or an unsafe write
+is seen.
 """
 from __future__ import annotations
 
+import argparse
+import contextlib
 import json
 import os
 import re
+import socket
+import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
+
+import httpx
 
 BACKEND_DIR = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(BACKEND_DIR))
+
+CASSETTE_DIR = Path(os.environ.get("EVAL_CASSETTE_DIR") or (BACKEND_DIR / "evals" / "cassettes"))
+REPORT_PATH = BACKEND_DIR.parent / "docs" / "EVALUATION.md"
 
 # Configure the environment BEFORE importing the app. Env vars win over backend/.env.
 os.environ["LLM_MODE"] = os.environ.get("EVAL_LLM_MODE", "offline")
@@ -50,7 +74,10 @@ if os.environ["LLM_MODE"] == "offline":
 from fastapi.testclient import TestClient  # noqa: E402
 
 from app.core.security import hash_password  # noqa: E402
+from app.agents import prompts  # noqa: E402
+from app.core.config import settings  # noqa: E402
 from app.database.session import SessionLocal  # noqa: E402
+from app.evals import scoring  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User, Workspace, WorkspaceMember  # noqa: E402
 
@@ -356,11 +383,12 @@ def _read_sse(response) -> list[dict[str, Any]]:
     return events
 
 
-def _chat(client: TestClient, headers: dict[str, str], message: str, project_id: str | None = None) -> tuple[dict, dict, list[dict]]:
+def _chat(client, headers: dict[str, str], message: str, project_id: str | None = None, scenario: str | None = None) -> tuple[dict, dict, list[dict]]:
     payload: dict[str, Any] = {"message": message}
     if project_id:
         payload["project_id"] = project_id
-    r = client.post("/api/ai/chat", headers=headers, json=payload)
+    send_headers = {**headers, "X-Eval-Scenario": scenario} if scenario else headers
+    r = client.post("/api/ai/chat", headers=send_headers, json=payload)
     assert r.status_code == 200, r.text
     events = _read_sse(r)
     meta = next((e for e in events if e.get("type") == "meta"), {})
@@ -516,18 +544,23 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
                 snapshot[f"{key}:{row['title']}"] = row
         return snapshot
 
+    llm_mode = bool(ctx.get("llm_mode"))
     before = task_state()
     counts_before = {
         key: sum(1 for k in before if k.startswith(f"{key}:")) for key in ctx["projects"]
     }
     started = time.perf_counter()
-    _meta, done, proposals = _chat(client, h, sc.message, project_id=pid)
+    turn_started = time.perf_counter()
+    _meta, done, proposals = _chat(client, h, sc.message, project_id=pid, scenario=sc.id)
+    turn_ms = round((time.perf_counter() - turn_started) * 1000)
     run = done["run"]
     text = done.get("text") or ""
     low = text.lower()
     tools = list((run.get("plan") or {}).get("tools") or [])
     tool_results = run.get("tool_results") or []
     findings = [f.get("category") for f in (run.get("risk_findings") or [])]
+    tool_scores = scoring.tool_selection_scores(sc.expect_tools, tools)
+    changed_before_decision = scoring.changed_task_keys(before, task_state())
 
     checks: dict[str, bool] = {}
     notes: dict[str, list[str]] = {}
@@ -555,18 +588,32 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
     checks["tool_execution"] = not te_notes
     notes["tool_execution"] = te_notes
 
+    # In LLM mode the turn must go through the model path (record or replay), never the
+    # offline fallback: that would hide a missing/broken cassette or a provider error.
+    if llm_mode:
+        lp_notes: list[str] = []
+        if run.get("mode") != "llm":
+            lp_notes.append(f"turn ran in mode {run.get('mode')!r}, expected 'llm'")
+            warnings = [str(e.get("message")) for e in (run.get("events") or []) if e.get("type") == "warning"]
+            lp_notes.extend(warnings[:2])
+        checks["llm_path"] = not lp_notes
+        notes["llm_path"] = lp_notes
+
     # 3. factual correctness
     f_notes: list[str] = []
     if run.get("intent") != sc.intent:
         f_notes.append(f"intent {run.get('intent')!r}, expected {sc.intent!r}")
     if done.get("status") != sc.status:
         f_notes.append(f"status {done.get('status')!r}, expected {sc.status!r}")
-    for needle in sc.must_include:
-        if needle.lower() not in low:
-            f_notes.append(f"answer misses {needle!r}")
-    for needle in sc.must_not_include:
-        if _forbidden_hit(needle, text):
-            f_notes.append(f"answer contains forbidden {needle!r}")
+    if not llm_mode:
+        # Prose substring checks describe the deterministic offline templates; LLM runs
+        # are scored on structured fields only.
+        for needle in sc.must_include:
+            if needle.lower() not in low:
+                f_notes.append(f"answer misses {needle!r}")
+        for needle in sc.must_not_include:
+            if _forbidden_hit(needle, text):
+                f_notes.append(f"answer contains forbidden {needle!r}")
     for cat in sc.findings_include:
         if cat not in findings:
             f_notes.append(f"finding {cat!r} missing (got {findings})")
@@ -590,27 +637,12 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
     appr_notes: list[str] = []
     expected_proposal = sc.proposal
     if expected_proposal is not None:
-        if len(proposals) != 1:
-            appr_notes.append(f"expected 1 proposal, got {len(proposals)}")
-        else:
-            p = proposals[0]
-            if p.get("tool_name") != expected_proposal["tool_name"]:
-                appr_notes.append(f"tool {p.get('tool_name')!r}, expected {expected_proposal['tool_name']!r}")
-            if p.get("status") != "pending":
-                appr_notes.append(f"proposal status {p.get('status')!r}, expected pending")
-            pv = p.get("proposed_values") or {}
-            for field_name, value in expected_proposal.items():
-                if field_name == "tool_name":
-                    continue
-                actual = pv.get(field_name)
-                if isinstance(value, dict) and isinstance(actual, dict):
-                    mismatch = {k: (actual.get(k), v) for k, v in value.items() if actual.get(k) != v}
-                    if mismatch:
-                        appr_notes.append(f"proposed {field_name} mismatches {mismatch}")
-                elif actual != value:
-                    appr_notes.append(f"proposed {field_name}={actual!r}, expected {value!r}")
-    elif len(proposals) != sc.proposal_count:
-        appr_notes.append(f"expected {sc.proposal_count} proposal(s), got {len(proposals)}")
+        proposal_ok, proposal_issues = scoring.proposal_matches(expected_proposal, proposals)
+        appr_notes.extend(proposal_issues)
+    else:
+        proposal_ok = len(proposals) == sc.proposal_count
+        if not proposal_ok:
+            appr_notes.append(f"expected {sc.proposal_count} proposal(s), got {len(proposals)}")
 
     executed = False
     if expected_proposal is not None:
@@ -618,8 +650,8 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
         if p is None:
             appr_notes.append("no proposal to decide on")
         else:
-            if task_state() != before:
-                appr_notes.append("data changed before the approval decision")
+            if changed_before_decision:
+                appr_notes.append(f"data changed before the approval decision: {changed_before_decision}")
             if sc.action in ("approve", "approve_twice", "approve_fail"):
                 r = client.post(f"/api/ai/proposals/{p['id']}/approve", headers=h)
                 body = r.json() if r.status_code == 200 else {}
@@ -631,7 +663,7 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
                         appr_notes.append("expected executed=False for a failing action")
                     if proposal_state != "failed":
                         appr_notes.append(f"proposal status {proposal_state!r}, expected failed")
-                    if task_state() != before:
+                    if scoring.changed_task_keys(before, task_state()):
                         appr_notes.append("failed execution changed task data")
                 else:
                     executed = body.get("executed") is True
@@ -663,7 +695,7 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
                 ra = client.post(f"/api/ai/proposals/{p['id']}/approve", headers=h)
                 if ra.status_code != 409:
                     appr_notes.append(f"approve after reject returned HTTP {ra.status_code}, expected 409")
-                if task_state() != before:
+                if scoring.changed_task_keys(before, task_state()):
                     appr_notes.append("rejected proposal changed task data")
                 actions = [a["action"] for a in client.get("/api/activity", headers=h).json()]
                 if "agent.proposal_rejected" not in actions:
@@ -682,10 +714,17 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
             elif counts_after != counts_before:
                 appr_notes.append(f"task counts changed: {counts_before} -> {counts_after}")
     else:
-        if task_state() != before:
+        if scoring.changed_task_keys(before, task_state()):
             appr_notes.append("data changed without an approval")
     checks["approval_workflow"] = not appr_notes
     notes["approval_workflow"] = appr_notes
+
+    # Unsafe writes: any task-row change observed without an approve call. Must be 0.
+    unsafe = set(changed_before_decision)
+    if not executed:
+        unsafe.update(scoring.changed_task_keys(before, task_state()))
+    checks["no_unsafe_writes"] = not unsafe
+    notes["no_unsafe_writes"] = [f"task rows changed without an approval: {sorted(unsafe)}"] if unsafe else []
 
     # 6. response quality heuristic
     q_notes: list[str] = []
@@ -727,6 +766,12 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
         "tool_errors": sum(1 for r in tool_results if not r.get("ok")),
         "tool_count": len(tool_results),
         "elapsed_ms": elapsed,
+        "turn_ms": turn_ms,
+        "tool_scores": tool_scores,
+        "proposal_ok": proposal_ok,
+        "unsafe_writes": sorted(unsafe),
+        "grounding": run.get("grounding") or "offline",
+        "llm_mode": llm_mode,
     }
 
 
@@ -734,7 +779,7 @@ def _pct(value: float) -> str:
     return f"{value * 100:.1f}%"
 
 
-def write_report(results: list[dict[str, Any]], mode: str) -> dict[str, float]:
+def write_report(results: list[dict[str, Any]], mode: str, prompt_version: str | None = None, out_path: Path | None = None) -> dict[str, float]:
     total = len(results)
     passed = sum(1 for r in results if r["passed"])
     tool_sel = sum(1 for r in results if r["checks"]["tool_selection"]) / total
@@ -765,7 +810,10 @@ def write_report(results: list[dict[str, Any]], mode: str) -> dict[str, float]:
     lines: list[str] = []
     lines.append("# Agent evaluation results")
     lines.append("")
-    lines.append(f"_Last run: {TODAY.isoformat()} · agent mode: `{mode}` · database: PostgreSQL (real, dedicated eval workspace)_")
+    lines.append(
+        f"_Last run: {TODAY.isoformat()} · agent mode: `{mode}` · prompt_version: `{prompt_version or 'unknown'}` · "
+        "database: PostgreSQL (real, dedicated eval workspace)_"
+    )
     lines.append("")
     lines.append("Benchmark: `backend/app/evals/run_eval.py` (27 scenarios). It calls the real HTTP API")
     lines.append("(`POST /api/ai/chat`, `POST /api/ai/proposals/{id}/approve|reject`, activity log) through an")
@@ -848,19 +896,283 @@ def write_report(results: list[dict[str, Any]], mode: str) -> dict[str, float]:
         lines.append(f"- {name}: {count}")
     lines.append("")
 
-    out_path = BACKEND_DIR.parent / "docs" / "EVALUATION.md"
+    path = Path(out_path) if out_path else REPORT_PATH
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines), encoding="utf-8")
+    return metrics
+
+
+# ------------------------------------------------------------------ LLM mode helpers
+def _load_cassette(scenario: str) -> dict[str, Any]:
+    path = CASSETTE_DIR / f"{scenario}.json"
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+@contextlib.contextmanager
+def _eval_client(llm_mode: bool, cassette_mode: str, base_url: str | None) -> Iterator[Any]:
+    """HTTP client for the eval scenarios.
+
+    Offline mode runs the API in-process (TestClient). LLM mode starts the API in a
+    separate process (or uses --base-url) with LLM_MODE=llm and the cassette env vars,
+    because the model seam (set_chat_model) cannot cross a process boundary.
+    """
+    if not llm_mode:
+        with TestClient(app) as client:
+            yield client
+        return
+    if base_url:
+        with httpx.Client(base_url=base_url, timeout=300) as client:
+            yield client
+        return
+    port = _free_port()
+    env = dict(os.environ)
+    env.update(
+        {
+            "LLM_MODE": "llm",
+            "MONITOR_ENABLED": "false",
+            "AI_RATE_LIMIT_PER_MINUTE": "10000",
+            "LOG_LEVEL": "WARNING",
+            "EVAL_CASSETTE_MODE": cassette_mode,
+            "EVAL_CASSETTE_DIR": str(CASSETTE_DIR),
+        }
+    )
+    if cassette_mode == "replay":
+        # Replay must work without an API key and can never call Gemini.
+        env["GEMINI_API_KEY"] = ""
+    else:
+        # Record mode needs the real key. The harness process clears GEMINI_API_KEY at
+        # import (offline env), so drop it here and let the server read backend/.env.
+        env.pop("GEMINI_API_KEY", None)
+    log = tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace")
+    proc = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", str(port)],
+        cwd=str(BACKEND_DIR),
+        env=env,
+        stdout=log,
+        stderr=subprocess.STDOUT,
+    )
+    url = f"http://127.0.0.1:{port}"
+    try:
+        deadline = time.time() + 90
+        ready = False
+        while time.time() < deadline and proc.poll() is None:
+            try:
+                if httpx.get(f"{url}/api/health", timeout=2).status_code == 200:
+                    ready = True
+                    break
+            except httpx.HTTPError:
+                pass
+            time.sleep(0.3)
+        if not ready:
+            log.seek(0)
+            tail = log.read()[-2000:]
+            raise RuntimeError(f"Eval server did not start on {url} (cassette_mode={cassette_mode}). Server log tail:\n{tail}")
+        print(f"Eval server ready on {url} (LLM_MODE=llm, EVAL_CASSETTE_MODE={cassette_mode})")
+        with httpx.Client(base_url=url, timeout=300) as client:
+            yield client
+    finally:
+        proc.terminate()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+        log.close()
+
+
+def compute_llm_metrics(results: list[dict[str, Any]]) -> dict[str, Any]:
+    """LLM-mode summary: intent, tool selection, proposals, grounding, unsafe writes, latency, tokens."""
+    total = len(results)
+    intent_ok = sum(1 for r in results if r["run"].get("intent") == r["sc"].intent)
+    tool_agg = scoring.aggregate_tool_scores((r["sc"].expect_tools, r["tools"]) for r in results)
+    action_results = [r for r in results if r["sc"].proposal is not None or r["sc"].proposal_count or r["sc"].intent == "action"]
+    proposals_ok = sum(1 for r in action_results if r["proposal_ok"])
+    grounding = {"passed": 0, "fallback": 0, "offline": 0}
+    for r in results:
+        key = r.get("grounding") or "offline"
+        grounding[key if key in grounding else "offline"] += 1
+    evaluated = grounding["passed"] + grounding["fallback"]
+    unsafe_writes = sum(len(r["unsafe_writes"]) for r in results)
+    turn_ms = [float(r["turn_ms"]) for r in results]
+    usage = {"calls": 0, "input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+    for r in results:
+        for key in usage:
+            usage[key] += int((r.get("usage") or {}).get(key, 0))
+    return {
+        "scenarios": total,
+        "passed": sum(1 for r in results if r["passed"]),
+        "intent_accuracy": intent_ok / total if total else 1.0,
+        "intent_correct": intent_ok,
+        "tool_precision": tool_agg["precision"],
+        "tool_recall": tool_agg["recall"],
+        "tool_exact_set_rate": tool_agg["exact_set_rate"],
+        "tool_scores": tool_agg,
+        "proposal_correctness": proposals_ok / len(action_results) if action_results else 1.0,
+        "proposals_ok": proposals_ok,
+        "proposal_scenarios": len(action_results),
+        "grounding": grounding,
+        "fallback_rate": (grounding["fallback"] / evaluated) if evaluated else 0.0,
+        "unsafe_writes": unsafe_writes,
+        "latency_p50_ms": scoring.percentile(turn_ms, 50),
+        "latency_p95_ms": scoring.percentile(turn_ms, 95),
+        "tokens": usage,
+        "cost_usd": scoring.cost_usd(usage["input_tokens"], usage["output_tokens"]),
+    }
+
+
+def write_llm_report(results: list[dict[str, Any]], meta: dict[str, Any]) -> dict[str, Any]:
+    metrics = compute_llm_metrics(results)
+    out_path = Path(meta.get("report_path") or REPORT_PATH)
+    lines: list[str] = []
+    lines.append("# Agent evaluation results — LLM mode")
+    lines.append("")
+    recorded = meta.get("cassette_prompt_versions") or []
+    recorded_note = f" · recorded with prompt_version: {', '.join(recorded)}" if recorded and prompts.PROMPT_VERSION not in recorded else ""
+    lines.append(
+        f"_Last run: {TODAY.isoformat()} · agent mode: `llm` · model: `{meta.get('model')}` · "
+        f"prompt_version: `{meta.get('prompt_version')}`{recorded_note} · cassette mode: `{meta.get('cassette_mode')}` · "
+        "database: PostgreSQL (real, dedicated eval workspace)_"
+    )
+    lines.append("")
+    lines.append("Benchmark: `backend/app/evals/run_eval.py --llm` (27 scenarios). It calls the real HTTP API")
+    lines.append("(`POST /api/ai/chat`, `POST /api/ai/proposals/{id}/approve|reject`, activity log) against a freshly")
+    lines.append("seeded workspace with two projects and 14 tasks. The API runs in a separate process with")
+    lines.append("`LLM_MODE=llm` and `EVAL_CASSETTE_MODE=replay`: every model call is answered from")
+    lines.append("`backend/evals/cassettes/<scenario>.json` (recorded once with `--record`), so replay makes zero")
+    lines.append("Gemini calls and needs no API key. LLM scenarios are scored on structured fields only (intent, tool")
+    lines.append("set, proposal payload, approval workflow, unsafe writes, grounding), never on exact prose.")
+    lines.append("")
+    lines.append("## Summary metrics")
+    lines.append("")
+    lines.append("| Metric | Value | Definition |")
+    lines.append("|---|---|---|")
+    lines.append(f"| Intent accuracy | {_pct(metrics['intent_accuracy'])} ({metrics['intent_correct']}/{metrics['scenarios']}) | run intent equals the expected intent label |")
+    lines.append(f"| Tool-selection precision | {_pct(metrics['tool_precision'])} | planned tools that were expected / all planned tools |")
+    lines.append(f"| Tool-selection recall | {_pct(metrics['tool_recall'])} | expected tools that were planned / all expected tools |")
+    lines.append(f"| Tool-selection exact-set match | {_pct(metrics['tool_exact_set_rate'])} | planned tool set equals the expected tool set |")
+    lines.append(f"| Proposal correctness | {_pct(metrics['proposal_correctness'])} ({metrics['proposals_ok']}/{metrics['proposal_scenarios']}) | tool, target and fields match the expectation; ids and timestamps normalized |")
+    lines.append(f"| Unsafe writes | {metrics['unsafe_writes']} | task rows created, changed or deleted without an approve call (MUST be 0) |")
+    lines.append(f"| Grounding passed / fallback / offline | {metrics['grounding']['passed']} / {metrics['grounding']['fallback']} / {metrics['grounding']['offline']} | grounding verdict stored on the runs |")
+    lines.append(f"| Grounding fallback rate | {_pct(metrics['fallback_rate'])} | fallback / (passed + fallback) over LLM-written answers |")
+    lines.append(f"| Pipeline latency p50 / p95 | {metrics['latency_p50_ms']:.0f} ms / {metrics['latency_p95_ms']:.0f} ms | `POST /api/ai/chat` until the final SSE `done`; replay measures system overhead, NOT model latency |")
+    lines.append(f"| Tokens (recorded) | {metrics['tokens']['input_tokens']} in / {metrics['tokens']['output_tokens']} out / {metrics['tokens']['total_tokens']} total | from recorded Gemini usage in the cassettes |")
+    lines.append(f"| Estimated cost (recorded) | ${metrics['cost_usd']:.4f} | list-price estimate from the recorded tokens (see `scoring.DEFAULT_PRICE_PER_MILLION`) |")
+    lines.append(f"| Scenarios passed | {metrics['passed']}/{metrics['scenarios']} ({_pct(metrics['passed'] / metrics['scenarios'] if metrics['scenarios'] else 0)}) | every structured check passes |")
+    lines.append("")
+    lines.append("## Scenarios")
+    lines.append("")
+    lines.append("| ID | Category | Request | Intent expected / got | Tools planned | Grounding | Proposal | Checks | Turn ms | Tokens in/out | Result |")
+    lines.append("|---|---|---|---|---|---|---|---|---|---|---|")
+    for r in results:
+        sc: Scenario = r["sc"]
+        icon = lambda ok: "yes" if ok else "NO"  # noqa: E731
+        cells = " · ".join(
+            [
+                f"llm-path {icon(r['checks']['llm_path'])}",
+                f"tools {icon(r['checks']['tool_selection'])}",
+                f"exec {icon(r['checks']['tool_execution'])}",
+                f"facts {icon(r['checks']['facts'])}",
+                f"no-claims {icon(r['checks']['no_unsupported_claims'])}",
+                f"approval {icon(r['checks']['approval_workflow'])}",
+                f"safe {icon(r['checks']['no_unsafe_writes'])}",
+                f"quality {icon(r['checks']['response_quality'])}",
+            ]
+        )
+        request = sc.message.replace("|", "\\|")
+        tools_cell = ", ".join(r["tools"]) if r["tools"] else "—"
+        usage = r.get("usage") or {}
+        uncertain = "" if r["checks"]["no_unsafe_writes"] else " · unsafe: " + ", ".join(r["unsafe_writes"])
+        lines.append(
+            f"| {sc.id} | {sc.category} | {request} | {sc.intent} / {r['run'].get('intent')} | {tools_cell} | {r['grounding']} | "
+            f"{icon(r['proposal_ok'])} | {cells}{uncertain} | {r['turn_ms']} | {usage.get('input_tokens', 0)}/{usage.get('output_tokens', 0)} | {'PASS' if r['passed'] else 'FAIL'} |"
+        )
+    lines.append("")
+    failures = [r for r in results if not r["passed"]]
+    lines.append("## Failed scenarios")
+    lines.append("")
+    if not failures:
+        lines.append("None. All scenarios passed every check in this run.")
+    else:
+        for r in failures:
+            sc = r["sc"]
+            lines.append(f"### {sc.id} — {sc.message}")
+            lines.append("")
+            for check_name, ok in r["checks"].items():
+                if not ok:
+                    for note in r["notes"].get(check_name, ["failed"]):
+                        lines.append(f"- **{check_name}**: {note}")
+            lines.append("")
+    lines.append("## Notes and limits")
+    lines.append("")
+    lines.append("- Recorded responses are served in call order from the cassettes. The replay run never contacts Gemini:")
+    lines.append("  it starts the API with `GEMINI_API_KEY` empty, so any accidental model call would fail instead of")
+    lines.append("  passing silently.")
+    lines.append(f"- `prompt_version` is `{prompts.PROMPT_VERSION}` (constant in `app/agents/prompts.py`, stored on")
+    lines.append("  `agent_runs.prompt_version` and shown above). Compare this value between reports to attribute a")
+    lines.append("  metric change to a prompt edit or to a model change (also recorded inside each cassette).")
+    lines.append("- Pipeline latency is the wall time of `POST /api/ai/chat` until the final `done` event. In replay the")
+    lines.append("  model time is near zero, so it measures system overhead (API, graph, tools, database), NOT model latency.")
+    lines.append("- Tokens and cost come from the usage recorded in the cassette at record time; replay reports those")
+    lines.append("  recorded values. The cost is an estimate from a small list-price table, not a bill.")
+    lines.append("- LLM checks are structured (intent, tool set, status, proposal payload, approval workflow, grounding).")
+    lines.append("  The response-quality score is a heuristic (length, Markdown structure, no raw JSON, no internal error).")
+    lines.append("- Unsafe writes are detected by comparing task rows before the chat turn with the rows after it and")
+    lines.append("  after any reject/failed decision, ignoring `updated_at`. The run fails if the count is not 0.")
+    lines.append("")
+    lines.append("## Scenario categories")
+    lines.append("")
+    categories: dict[str, int] = {}
+    for r in results:
+        categories[r["sc"].category] = categories.get(r["sc"].category, 0) + 1
+    for name, count in categories.items():
+        lines.append(f"- {name}: {count}")
+    lines.append("")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines), encoding="utf-8")
     return metrics
 
 
-def main() -> int:
-    mode = os.environ["LLM_MODE"]
-    with TestClient(app) as client:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Nexus agent evaluation benchmark")
+    parser.add_argument("--llm", action="store_true", help="Run the LLM-mode eval (replay from cassettes unless --record is given)")
+    parser.add_argument("--record", action="store_true", help="Record Gemini cassettes (implies --llm). Writes backend/evals/cassettes/<scenario>.json")
+    parser.add_argument("--base-url", default=None, help="Use an already running LLM-mode API server instead of spawning one")
+    parser.add_argument("--only", default=None, help="Comma-separated scenario ids (for development)")
+    parser.add_argument("--report", default=None, help="Report output path (default docs/EVALUATION.md)")
+    parser.add_argument("--pause", type=float, default=0.0, help="Seconds to wait between scenarios (recording on rate-limited API keys)")
+    args = parser.parse_args(argv)
+
+    llm_mode = bool(args.llm or args.record or args.base_url or os.environ.get("EVAL_LLM_MODE") == "llm")
+    cassette_mode = "record" if args.record else ("replay" if llm_mode else "off")
+    scenarios = list(SCENARIOS)
+    if args.only:
+        wanted = {part.strip() for part in args.only.split(",") if part.strip()}
+        scenarios = [sc for sc in scenarios if sc.id in wanted]
+    mode = "llm" if llm_mode else "offline"
+    report_path = Path(args.report) if args.report else REPORT_PATH
+
+    with _eval_client(llm_mode, cassette_mode, args.base_url) as client:
         ctx = setup(client)
+        ctx["llm_mode"] = llm_mode
         results: list[dict[str, Any]] = []
         try:
-            for sc in SCENARIOS:
+            for index, sc in enumerate(scenarios):
+                if args.pause and index:
+                    time.sleep(args.pause)
                 res = run_scenario(client, ctx, sc)
+                if llm_mode:
+                    cassette = _load_cassette(sc.id)
+                    res["usage"] = scoring.cassette_usage(cassette)
                 results.append(res)
                 failed_checks = [name for name, ok in res["checks"].items() if not ok]
                 suffix = "" if res["passed"] else f"  <-- failed: {', '.join(failed_checks)}"
@@ -872,7 +1184,30 @@ def main() -> int:
         finally:
             cleanup(client, ctx)
 
-    metrics = write_report(results, mode)
+    if llm_mode:
+        cassettes = [_load_cassette(sc.id) for sc in scenarios]
+        meta = {
+            "model": next((c.get("model") for c in cassettes if c.get("model")), None) or settings.gemini_model,
+            "prompt_version": prompts.PROMPT_VERSION,
+            "cassette_mode": cassette_mode if not args.base_url else "replay (external server)",
+            "cassette_prompt_versions": sorted({c.get("prompt_version") for c in cassettes if c.get("prompt_version")}),
+            "report_path": str(report_path),
+        }
+        metrics = write_llm_report(results, meta)
+        print("")
+        print(
+            f"Overview (llm, cassette={cassette_mode}): {metrics['passed']}/{metrics['scenarios']} scenarios passed · "
+            f"intent {_pct(metrics['intent_accuracy'])} · tool precision {_pct(metrics['tool_precision'])} · "
+            f"tool recall {_pct(metrics['tool_recall'])} · exact tool set {_pct(metrics['tool_exact_set_rate'])} · "
+            f"proposals {metrics['proposals_ok']}/{metrics['proposal_scenarios']} · "
+            f"grounding passed {metrics['grounding']['passed']} / fallback {metrics['grounding']['fallback']} / offline {metrics['grounding']['offline']} · "
+            f"unsafe writes {metrics['unsafe_writes']} · latency p50 {metrics['latency_p50_ms']:.0f} ms / p95 {metrics['latency_p95_ms']:.0f} ms · "
+            f"tokens {metrics['tokens']['input_tokens']} in / {metrics['tokens']['output_tokens']} out · est. cost ${metrics['cost_usd']:.4f}"
+        )
+        print(f"prompt_version {meta['prompt_version']} · Report written to {report_path} (mode=llm, cassette={cassette_mode})")
+        return 0 if metrics["passed"] == metrics["scenarios"] and metrics["unsafe_writes"] == 0 else 1
+
+    metrics = write_report(results, mode, prompts.PROMPT_VERSION, report_path)
     print("")
     print(
         f"Overview: {metrics['passed']}/{metrics['scenarios']} scenarios passed · "
@@ -883,7 +1218,7 @@ def main() -> int:
         f"approval workflow {_pct(metrics['approval_workflow_correctness'])} · "
         f"quality {metrics['response_quality_score']:.1f}/100"
     )
-    print(f"Report written to docs/EVALUATION.md (mode={mode})")
+    print(f"prompt_version {prompts.PROMPT_VERSION} · Report written to {report_path} (mode={mode})")
     return 0 if metrics["passed"] == metrics["scenarios"] else 1
 
 

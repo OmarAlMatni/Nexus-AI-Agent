@@ -51,6 +51,7 @@ class AgentRunOut(BaseModel):
     intent: str | None
     mode: str
     grounding: str = "offline"
+    prompt_version: str | None = None
     model: str | None
     plan: dict[str, Any] = {}
     tool_calls: list[dict[str, Any]] = []

@@ -8,7 +8,7 @@ from typing import Any, Callable
 from langgraph.types import Command
 from sqlalchemy import select
 
-from app.agents import llm, responder
+from app.agents import llm, prompts, responder
 from app.agents.graph import build_graph
 from app.agents.state import fresh_turn_state
 from app.core.config import settings
@@ -129,6 +129,7 @@ def start_chat_turn(
         project_id=conv.project_id,
         status="running",
         mode="llm" if enabled else "offline",
+        prompt_version=prompts.PROMPT_VERSION,
         model=settings.gemini_model if enabled else None,
     )
     db.add(run)

@@ -57,7 +57,7 @@ All primary keys are UUID (`gen_random_uuid()`). All business tables have `creat
 | `monitor_alerts` | id, workspace_id, project_id, finding_key, category, severity, message, status (open/resolved), last_seen_at | unique(project_id, finding_key, status_open flag) |
 | `agent_conversations` | id, workspace_id, user_id, project_id, title | index(workspace_id, user_id) |
 | `agent_messages` | id, conversation_id, role, content, events (jsonb) | index(conversation_id, created_at) |
-| `agent_runs` | id, workspace_id, user_id, conversation_id, status, intent, mode (llm/offline), grounding (passed/fallback/offline), plan, tool_calls, tool_results, risk_findings, final_response, error, started_at, finished_at | index(conversation_id) |
+| `agent_runs` | id, workspace_id, user_id, conversation_id, status, intent, mode (llm/offline), grounding (passed/fallback/offline), prompt_version (prompt constant at run time), plan, tool_calls, tool_results, risk_findings, final_response, error, started_at, finished_at | index(conversation_id) |
 | `agent_proposals` | id, workspace_id, project_id, run_id, conversation_id, created_by, action_type, tool_name, arguments (jsonb), current_values, proposed_values, explanation, status (pending/approved/rejected/executed/failed/expired/stale), idempotency_key (unique), decided_by, decided_at, expires_at, expected_updated_at, executed_at, result, error | index(workspace_id, status) |
 | `audit_logs` | id, workspace_id, actor_id, action, entity_type, entity_id, metadata (jsonb) | index(workspace_id, created_at) |
 | `agent_memory` | id, workspace_id, user_id, project_id, kind (preference/decision/project_context), content, source | index(workspace_id, project_id) |

@@ -54,6 +54,7 @@ def _run_out(run: AgentRun) -> AgentRunOut:
         intent=run.intent,
         mode=run.mode,
         grounding=run.grounding,
+        prompt_version=run.prompt_version,
         model=run.model,
         plan=run.plan or {},
         tool_calls=run.tool_calls or [],
