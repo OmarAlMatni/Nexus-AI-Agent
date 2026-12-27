@@ -15,13 +15,11 @@ import {
   Info,
   ListChecks,
   Loader2,
-  MessageSquarePlus,
   Plus,
   Send,
   ShieldAlert,
   Sparkles,
   Trash2,
-  User as UserIcon,
   Wrench,
   XCircle,
 } from "lucide-react";
@@ -31,7 +29,7 @@ import { SourceBadge } from "@/components/risk";
 import { Badge, Button, Card, EmptyState, Select, Skeleton, Textarea } from "@/components/ui";
 import { ApiError, apiFetch, streamChat } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
-import { useProposalRefresh } from "@/lib/proposals";
+import { notifyProposalsChanged, useProposalRefresh } from "@/lib/proposals";
 import type { AgentConfig, AgentEvent, AgentMessage, Conversation, ConversationDetail, HealthFinding, Project, Proposal } from "@/lib/types";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 
@@ -125,23 +123,23 @@ function Timeline({ steps, live = true }: { steps: LiveStep[]; live?: boolean })
   const running = steps.some((s) => s.status === "running");
   const toolCount = steps.filter((s) => s.kind === "tool").length;
   return (
-    <details open={live} className="group/tl rounded-xl border border-border bg-background/40">
-      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-3 py-2 text-xs text-muted">
-        <span className="flex items-center gap-1.5 font-medium text-foreground/80">
-          {running ? <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" /> : <ListChecks className="h-3.5 w-3.5" />}
+    <details open={live} className="group/tl rounded-lg border border-border bg-subtle">
+      <summary className="flex cursor-pointer list-none items-center justify-between gap-2 px-2.5 py-[7px] text-[11.5px] font-medium text-foreground-2">
+        <span className="flex items-center gap-1.5">
+          {running ? <Loader2 className="h-3 w-3 animate-spin text-primary" /> : <ListChecks className="h-3 w-3 text-muted" />}
           Agent activity · {steps.length} step{steps.length === 1 ? "" : "s"}
           {toolCount > 0 && ` · ${toolCount} tool${toolCount === 1 ? "" : "s"}`}
         </span>
-        <ChevronDown className="h-3.5 w-3.5 transition group-open/tl:rotate-180" />
+        <ChevronDown className="h-3 w-3 text-muted transition group-open/tl:rotate-180" />
       </summary>
-      <ol className="space-y-1 border-t border-border px-3 py-2">
+      <ol className="flex flex-col gap-[5px] border-t border-border px-2.5 py-[7px]">
         {steps.map((s) => (
-          <li key={s.id} className="flex items-start gap-2 text-xs">
+          <li key={s.id} className="flex items-start gap-[7px] text-[11.5px] text-foreground-2">
             <span className="mt-0.5 shrink-0">
               <StepIcon status={s.status} kind={s.kind} />
             </span>
             <span className="min-w-0">
-              <span className={cn("font-medium", s.status === "skipped" ? "text-muted" : s.status === "failed" ? "text-danger" : "text-foreground/90")}>{s.label}</span>
+              <span className={cn("font-medium", s.status === "skipped" ? "text-muted" : s.status === "failed" ? "text-danger" : "text-foreground-2")}>{s.label}</span>
               {s.detail && <span className="block break-words text-[11px] leading-relaxed text-muted">{s.detail}</span>}
             </span>
           </li>
@@ -154,19 +152,19 @@ function Timeline({ steps, live = true }: { steps: LiveStep[]; live?: boolean })
 function FindingsBlock({ findings, riskLevel, source }: { findings: HealthFinding[]; riskLevel?: string; source?: string }) {
   if (!findings || findings.length === 0) return null;
   return (
-    <div className="rounded-xl border border-border bg-background/40 p-3">
+    <div className="rounded-xl border border-border bg-surface px-3.5 py-3">
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <span className="flex items-center gap-1.5 text-xs font-semibold">
-          <ShieldAlert className="h-3.5 w-3.5 text-warning" /> Risk findings
+        <span className="flex items-center gap-1.5 text-[11.5px] font-semibold text-foreground">
+          <ShieldAlert className="h-3 w-3 text-warning" /> Risk findings
         </span>
-        {riskLevel && <Badge color={riskLevel === "high" ? "rgb(var(--danger))" : riskLevel === "medium" ? "rgb(var(--warning))" : "rgb(var(--success))"} bg={riskLevel === "high" ? "rgb(var(--danger) / 0.14)" : riskLevel === "medium" ? "rgb(var(--warning) / 0.14)" : "rgb(var(--success) / 0.14)"}>{riskLevel} risk</Badge>}
+        {riskLevel && <Badge color={riskLevel === "high" ? "rgb(var(--danger))" : riskLevel === "medium" ? "rgb(var(--warning))" : "rgb(var(--success))"} bg={riskLevel === "high" ? "rgb(var(--danger) / 0.12)" : riskLevel === "medium" ? "rgb(var(--warning) / 0.12)" : "rgb(var(--success) / 0.12)"}>{riskLevel} risk</Badge>}
         {source && <SourceBadge source={source} />}
       </div>
-      <ul className="space-y-1.5">
+      <ul className="flex flex-col gap-1.5">
         {findings.map((f, i) => (
-          <li key={i} className="text-xs leading-relaxed">
-            <span className="font-medium text-foreground/90">{f.title}</span>
-            <span className="text-muted"> — {f.recommended_next_step}</span>
+          <li key={i} className="text-[11.5px] leading-relaxed text-muted">
+            <span className="font-medium text-foreground-2">{f.title}</span>
+            <span> — {f.recommended_next_step}</span>
           </li>
         ))}
       </ul>
@@ -213,6 +211,7 @@ export default function AiPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   const skipLoadRef = useRef<string | null>(null);
+  const streamConvIdRef = useRef<string | null>(null);
   const initializedRef = useRef(false);
 
   useEffect(() => {
@@ -272,17 +271,6 @@ export default function AiPage() {
   );
 
   useEffect(() => {
-    if (!conversationId) return;
-    if (skipLoadRef.current === conversationId) {
-      skipLoadRef.current = null;
-      return;
-    }
-    if (!messages.length || messages.some((m) => m.streaming)) return;
-    // messages already loaded for this id
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [conversationId]);
-
-  useEffect(() => {
     const el = scrollRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages, live]);
@@ -323,9 +311,29 @@ export default function AiPage() {
     }
   }
 
+  // Append a card event to the streaming assistant message, so it renders before the saved thread reloads.
+  const appendToStreamingMessage = useCallback((event: AgentEvent) => {
+    setMessages((prev) => {
+      const next = [...prev];
+      for (let i = next.length - 1; i >= 0; i--) {
+        if (next[i].role === "assistant" && next[i].streaming) {
+          next[i] = { ...next[i], events: [...(next[i].events || []), event] };
+          break;
+        }
+      }
+      return next;
+    });
+  }, []);
+
   const handleEvent = useCallback(
     (evt: { type: string; [key: string]: any }) => {
+      // Copy card events into the streaming assistant message so the proposal, findings
+      // or warning block shows as soon as its event arrives, not only after the saved thread reloads.
+      if (evt.type === "findings" || evt.type === "proposal" || evt.type === "proposal_error" || evt.type === "warning" || evt.type === "error") {
+        appendToStreamingMessage(evt);
+      }
       if (evt.type === "meta") {
+        streamConvIdRef.current = evt.conversation_id;
         if (!conversationId) {
           skipLoadRef.current = evt.conversation_id;
           setConversationId(evt.conversation_id);
@@ -386,6 +394,7 @@ export default function AiPage() {
           const list = prev || [];
           return list.some((x) => x.id === p.id) ? list : [p, ...list];
         });
+        notifyProposalsChanged();
         setLive((l) => {
           const base = l || { steps: [], findings: [], warnings: [], awaitingApproval: false };
           return { ...base, steps: [...base.steps, { id: `prop-${base.steps.length}`, kind: "proposal" as const, label: `Proposal ready: ${p.proposed_values?.title || p.tool_name}`, detail: "Nothing changes until you approve", status: "done" as const }] };
@@ -412,7 +421,7 @@ export default function AiPage() {
         setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, content: evt.text || m.content, run_id: evt.run_id, streaming: false } : m)));
       }
     },
-    [conversationId, newChatProjectId, setProposalsData]
+    [conversationId, newChatProjectId, setProposalsData, appendToStreamingMessage]
   );
 
   const send = useCallback(
@@ -433,16 +442,17 @@ export default function AiPage() {
         { id: assistantId, role: "assistant", content: "", events: [], run_id: null, created_at: now, streaming: true },
       ]);
       const activeConvId = conversationId;
+      streamConvIdRef.current = activeConvId;
       try {
         await streamChat(
           { message, conversation_id: activeConvId || undefined, project_id: !activeConvId && newChatProjectId ? newChatProjectId : undefined },
           handleEvent,
           controller.signal
         );
-        // Reload persisted messages (with events and ids) after the stream finishes
-        const finalId = activeConvId || skipLoadRef.current;
+        // Reload persisted messages (with events and ids) after the stream finishes.
+        // streamConvIdRef holds the conversation id, including the one from the "meta" event for a new chat.
+        const finalId = streamConvIdRef.current;
         if (finalId) {
-          skipLoadRef.current = null;
           try {
             const detail = await apiFetch<ConversationDetail>(`/ai/conversations/${finalId}`);
             setMessages(detail.messages);
@@ -462,6 +472,8 @@ export default function AiPage() {
           setMessages((prev) => prev.map((m) => (m.streaming ? { ...m, streaming: false, content: m.content || `**Request failed.** ${msg}` } : m)));
         }
       } finally {
+        streamConvIdRef.current = null;
+        skipLoadRef.current = null;
         setStreaming(false);
         setLive(null);
         abortRef.current = null;
@@ -495,47 +507,47 @@ export default function AiPage() {
   return (
     <div>
       <PageHeader
-        title="AI Command Center"
-        description="Ask about your projects, get evidence-backed analysis, and approve every change before it is executed."
+        title="AI Assistant"
+        description="Answers from your real projects, tasks and team data. Nothing changes until you approve a proposal."
         actions={
           <>
             {config && (
-              <Badge color={online ? "rgb(var(--success))" : "rgb(var(--warning))"} bg={online ? "rgb(var(--success) / 0.14)" : "rgb(var(--warning) / 0.14)"} dot>
+              <Badge color={online ? "rgb(var(--success))" : "rgb(var(--warning))"} bg={online ? "rgb(var(--success) / 0.12)" : "rgb(var(--warning) / 0.12)"} dot>
                 {online ? `LLM mode · ${config.model}` : "Offline rule-based mode"}
               </Badge>
             )}
             <Button variant="secondary" onClick={() => startNewChat(newChatProjectId)}>
-              <Plus className="h-4 w-4" /> New conversation
+              <Plus className="h-3.5 w-3.5" /> New conversation
             </Button>
           </>
         }
       />
 
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-[250px_minmax(0,1fr)] xl:grid-cols-[250px_minmax(0,1fr)_280px]">
+      <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-[218px_minmax(0,1fr)] xl:grid-cols-[218px_minmax(0,1fr)_262px]">
         {/* Conversations */}
-        <Card className="flex max-h-[220px] flex-col overflow-hidden lg:max-h-[calc(100vh-190px)]">
+        <Card className="flex max-h-[220px] flex-col overflow-hidden lg:max-h-[calc(100vh-168px)]">
           <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
-            <span className="text-xs font-semibold uppercase tracking-wide text-muted">Conversations</span>
-            <button onClick={() => startNewChat()} className="rounded-md p-1 text-muted hover:bg-surface-2 hover:text-foreground" title="New conversation" aria-label="New conversation">
-              <MessageSquarePlus className="h-4 w-4" />
-            </button>
+            <span className="text-[13px] font-semibold tracking-[-0.01em] text-foreground">Conversations</span>
+            <Button variant="secondary" size="sm" onClick={() => startNewChat()} title="New conversation" aria-label="New conversation">
+              <Plus className="h-3 w-3" /> New
+            </Button>
           </div>
           <div className="flex-1 space-y-0.5 overflow-y-auto p-1.5">
             {convList.length === 0 ? (
               <p className="px-2 py-3 text-xs text-muted">No conversations yet. Ask your first question.</p>
             ) : (
               convList.map((c) => (
-                <div key={c.id} className={cn("group flex items-start gap-1 rounded-lg pr-1 transition", c.id === conversationId ? "bg-primary/15" : "hover:bg-surface-2/60")}>
-                  <button onClick={() => selectConversation(c.id)} className="min-w-0 flex-1 px-2.5 py-2 text-left">
-                    <p className={cn("truncate text-xs font-medium", c.id === conversationId ? "text-primary" : "text-foreground/90")}>{c.title}</p>
-                    <p className="mt-0.5 flex items-center gap-1.5 text-[10px] text-muted">
+                <div key={c.id} className={cn("group flex items-start gap-1 rounded-lg pr-1 transition", c.id === conversationId ? "bg-primary-muted" : "hover:bg-surface-2")}>
+                  <button onClick={() => selectConversation(c.id)} className="min-w-0 flex-1 px-2 py-2 text-left">
+                    <p className={cn("truncate text-xs", c.id === conversationId ? "font-semibold text-primary" : "font-medium text-foreground-2")}>{c.title}</p>
+                    <p className="mt-0.5 flex items-center gap-1.5 text-[10.5px] text-muted">
                       <span>{timeAgo(c.updated_at)}</span>
-                      {c.pending_proposals > 0 && <span className="rounded bg-warning/15 px-1 text-warning">{c.pending_proposals} pending</span>}
+                      {c.pending_proposals > 0 && <span className="rounded bg-warning/15 px-1 font-medium text-warning">{c.pending_proposals} pending</span>}
                     </p>
                   </button>
                   <button
                     onClick={() => deleteConversation(c.id)}
-                    className="mt-2 hidden rounded p-1 text-muted hover:bg-danger/10 hover:text-danger group-hover:block"
+                    className="mt-1.5 hidden rounded p-1 text-muted hover:bg-danger/10 hover:text-danger group-hover:block"
                     title="Delete conversation"
                     aria-label={`Delete conversation ${c.title}`}
                   >
@@ -548,19 +560,19 @@ export default function AiPage() {
         </Card>
 
         {/* Chat */}
-        <Card className="flex min-h-[560px] flex-col overflow-hidden lg:h-[calc(100vh-190px)]">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+        <Card className="flex min-h-[560px] flex-col overflow-hidden lg:h-[calc(100vh-168px)]">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border px-3.5 py-2.5">
             <div className="min-w-0">
-              <p className="truncate text-sm font-semibold">{activeConversation?.title || "New conversation"}</p>
-              <p className="text-[11px] text-muted">
+              <p className="truncate text-[13px] font-semibold tracking-[-0.01em]">{activeConversation?.title || "New conversation"}</p>
+              <p className="mt-0.5 text-[11px] text-muted">
                 {currentContextProject ? `Context: ${projectOptions.find((p) => p.id === currentContextProject)?.name || activeConversation?.project_name || "Project"}` : "Context: auto (nearest deadline project)"}
               </p>
             </div>
-            <div className="flex items-center gap-2">
-              <label htmlFor="context-select" className="hidden text-[11px] text-muted sm:block">
+            <div className="flex items-center gap-1.5">
+              <label htmlFor="context-select" className="hidden text-[11.5px] text-muted sm:block">
                 Project
               </label>
-              <Select id="context-select" value={currentContextProject || ""} onChange={(e) => void changeContext(e.target.value)} className="h-8 w-44 py-1 text-xs sm:w-52" aria-label="Project context">
+              <Select id="context-select" value={currentContextProject || ""} onChange={(e) => void changeContext(e.target.value)} className="h-7 w-40 py-0.5 text-[11.5px] sm:w-48" aria-label="Project context">
                 <option value="">Auto-select project</option>
                 {projectOptions.map((p) => (
                   <option key={p.id} value={p.id}>
@@ -571,7 +583,7 @@ export default function AiPage() {
             </div>
           </div>
 
-          <div ref={scrollRef} className="flex-1 space-y-5 overflow-y-auto px-4 py-4">
+          <div ref={scrollRef} className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
             {loadingConversation ? (
               <div className="space-y-4">
                 <Skeleton className="ml-auto h-12 w-2/3" />
@@ -579,22 +591,22 @@ export default function AiPage() {
               </div>
             ) : messages.length === 0 ? (
               <div className="flex h-full flex-col items-center justify-center py-8 text-center">
-                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-2xl bg-primary/15 text-primary ring-1 ring-inset ring-primary/20">
-                  <Sparkles className="h-6 w-6" />
+                <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg bg-primary-muted text-primary">
+                  <Sparkles className="h-5 w-5" />
                 </div>
-                <h2 className="text-base font-semibold">Your AI project manager</h2>
-                <p className="mt-1.5 max-w-md text-sm leading-relaxed text-muted">
+                <h2 className="text-[15px] font-semibold tracking-[-0.01em]">Your AI project manager</h2>
+                <p className="mt-1.5 max-w-md text-[12.5px] leading-relaxed text-muted">
                   I answer from your real projects, tasks and team data. I can analyze progress and risks, suggest priorities and prepare task changes — but I never change data without your approval.
                 </p>
                 <div className="mt-5 grid w-full max-w-xl grid-cols-1 gap-2 sm:grid-cols-2">
                   {(config?.suggested_questions || []).slice(0, 6).map((q) => (
-                    <button key={q} onClick={() => void send(q)} className="rounded-xl border border-border bg-background/40 px-3 py-2.5 text-left text-xs text-foreground/85 transition hover:border-primary/40 hover:bg-surface-2/60">
+                    <button key={q} onClick={() => void send(q)} className="rounded-lg border border-border bg-subtle px-3 py-2 text-left text-xs text-foreground-2 transition hover:border-border-strong hover:bg-surface-2">
                       {q}
                     </button>
                   ))}
                 </div>
                 {!online && (
-                  <div className="mt-5 flex max-w-lg items-start gap-2 rounded-xl border border-warning/30 bg-warning/5 px-3 py-2.5 text-left text-[11px] leading-relaxed text-warning/90">
+                  <div className="mt-5 flex max-w-lg items-start gap-2 rounded-lg border border-warning/30 bg-warning/10 px-3 py-2.5 text-left text-[11px] leading-relaxed text-warning">
                     <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                     <span>No Gemini key is set on the backend. The agent runs in offline mode: real database tools and the rule-based risk engine answer your questions. Set GEMINI_API_KEY to enable the LLM.</span>
                   </div>
@@ -605,12 +617,9 @@ export default function AiPage() {
                 const isLastAssistant = m.role === "assistant" && idx === messages.length - 1;
                 if (m.role === "user") {
                   return (
-                    <div key={m.id} className="flex justify-end gap-2.5">
-                      <div className="max-w-[85%] rounded-2xl rounded-br-md bg-primary px-3.5 py-2.5 text-sm text-on-accent shadow-sm shadow-primary/20">
+                    <div key={m.id} className="flex justify-end">
+                      <div className="max-w-[78%] rounded-[10px] rounded-br-[4px] bg-primary px-3 py-2 text-[12.5px] leading-relaxed text-on-accent shadow-sm shadow-black/[0.04]">
                         <p className="whitespace-pre-wrap">{m.content}</p>
-                      </div>
-                      <div className="mt-0.5 hidden h-7 w-7 shrink-0 items-center justify-center rounded-full bg-surface-2 text-muted sm:flex">
-                        <UserIcon className="h-3.5 w-3.5" />
                       </div>
                     </div>
                   );
@@ -620,16 +629,16 @@ export default function AiPage() {
                 const findingEvents = (m.events || []).filter((e) => e.type === "findings");
                 const lastFindings = findingEvents.length ? findingEvents[findingEvents.length - 1] : null;
                 return (
-                  <div key={m.id} className="flex gap-2.5">
-                    <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/15 text-primary ring-1 ring-inset ring-primary/20">
+                  <div key={m.id} className="flex gap-2">
+                    <div className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-primary-muted text-primary">
                       <Bot className="h-3.5 w-3.5" />
                     </div>
-                    <div className="min-w-0 flex-1 space-y-3">
+                    <div className="flex min-w-0 flex-1 flex-col gap-2.5">
                       {m.streaming && live && <Timeline steps={live.steps} live />}
                       {!m.streaming && steps.length > 0 && <Timeline steps={steps} live={false} />}
 
                       {m.content ? (
-                        <div className="rounded-2xl rounded-tl-md border border-border/80 bg-surface-2/50 px-3.5 py-3 shadow-sm">
+                        <div className="rounded-xl border border-border bg-surface px-3.5 py-3">
                           <Markdown content={m.content} />
                           {m.streaming && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse-dot rounded-sm bg-primary align-middle" />}
                         </div>
@@ -651,7 +660,7 @@ export default function AiPage() {
                       })}
 
                       {!m.streaming && m.created_at && (
-                        <p className="px-1 text-[10px] text-muted">
+                        <p className="px-0.5 text-[10.5px] text-faint">
                           {timeAgo(m.created_at)}
                           {isLastAssistant && live?.mode ? ` · ${live.mode}` : ""}
                         </p>
@@ -671,8 +680,10 @@ export default function AiPage() {
           </div>
 
           {pendingInThread.length > 0 && !streaming && (
-            <div className="flex items-center gap-2 border-t border-warning/30 bg-warning/5 px-4 py-2 text-xs text-warning">
-              <Clock className="h-3.5 w-3.5" /> {pendingInThread.length} proposal{pendingInThread.length === 1 ? "" : "s"} wait{pendingInThread.length === 1 ? "s" : ""} for your approval. Nothing changes until you click Approve.
+            <div className="border-t border-border bg-subtle px-3 pt-2.5">
+              <div className="flex items-center gap-1.5 rounded-md bg-warning/15 px-2.5 py-1.5 text-[11.5px] text-warning">
+                <Clock className="h-3 w-3 shrink-0" /> {pendingInThread.length} proposal{pendingInThread.length === 1 ? "" : "s"} wait{pendingInThread.length === 1 ? "s" : ""} for your approval. Nothing changes until you click Approve.
+              </div>
             </div>
           )}
 
@@ -681,7 +692,7 @@ export default function AiPage() {
               e.preventDefault();
               void send(input);
             }}
-            className="border-t border-border bg-background/30 p-3"
+            className={cn("bg-subtle px-3 pb-3 pt-2.5", pendingInThread.length === 0 && "border-t border-border")}
           >
             <div className="flex items-end gap-2">
               <Textarea
@@ -694,33 +705,33 @@ export default function AiPage() {
                   }
                 }}
                 placeholder="Ask about your projects, or ask the agent to create or update a task…"
-                className="min-h-[46px] max-h-40 flex-1"
+                className="max-h-40 min-h-[42px] flex-1 py-2 text-xs"
                 rows={1}
                 maxLength={4000}
                 disabled={streaming}
                 aria-label="Message to the AI project manager"
               />
-              <Button type="submit" loading={streaming} disabled={!input.trim() || streaming} className="h-[46px] shrink-0">
-                {!streaming && <Send className="h-4 w-4" />} Send
+              <Button type="submit" loading={streaming} disabled={!input.trim() || streaming} className="h-[42px] shrink-0">
+                {!streaming && <Send className="h-3.5 w-3.5" />} Send
               </Button>
             </div>
-            <p className="mt-1.5 text-[11px] text-muted">Enter to send · Shift+Enter for a new line. The agent only executes changes after you approve them.</p>
+            <p className="mt-1.5 text-[10.5px] text-muted">Enter to send · Shift+Enter for a new line. The agent only executes changes after you approve them.</p>
           </form>
         </Card>
 
         {/* Right panel */}
-        <div className="hidden space-y-4 xl:block">
-          <Card className="p-4">
-            <h3 className="flex items-center gap-2 text-sm font-semibold">
-              <Sparkles className="h-4 w-4 text-primary" /> Suggested questions
+        <div className="hidden flex-col gap-3 xl:flex">
+          <Card className="px-3 py-3">
+            <h3 className="flex items-center gap-1.5 text-[13px] font-semibold tracking-[-0.01em]">
+              <Sparkles className="h-3.5 w-3.5 text-primary" /> Suggested questions
             </h3>
-            <div className="mt-3 space-y-1.5">
+            <div className="mt-2.5 flex flex-col gap-1.5">
               {(config?.suggested_questions || []).map((q) => (
                 <button
                   key={q}
                   disabled={streaming}
                   onClick={() => void send(q)}
-                  className="block w-full rounded-lg border border-border bg-background/40 px-3 py-2 text-left text-xs text-foreground/85 transition hover:border-primary/40 hover:bg-surface-2/60 disabled:opacity-50"
+                  className="block w-full rounded-lg border border-border bg-subtle px-2.5 py-[7px] text-left text-[11.5px] leading-snug text-foreground-2 transition hover:border-border-strong hover:bg-surface-2 disabled:opacity-50"
                 >
                   {q}
                 </button>
@@ -728,52 +739,63 @@ export default function AiPage() {
             </div>
           </Card>
 
-          <Card className="p-4">
-            <h3 className="flex items-center gap-2 text-sm font-semibold">
-              <ShieldAlert className="h-4 w-4 text-warning" /> Pending approvals
-            </h3>
-            {proposals.filter((p) => p.status === "pending").length === 0 ? (
-              <p className="mt-2 text-xs text-muted">No proposals are waiting for approval.</p>
-            ) : (
-              <ul className="mt-3 space-y-2">
-                {proposals
-                  .filter((p) => p.status === "pending")
-                  .slice(0, 4)
-                  .map((p) => (
-                    <li key={p.id} className="rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-xs">
-                      <p className="font-medium text-foreground/90">{p.action_type === "create_task" ? "Create" : "Update"} “{p.proposed_values?.title || "task"}”</p>
-                      <p className="mt-0.5 text-muted">
-                        {p.project_name || "Project"} · expires {formatDate(p.expires_at)}
-                      </p>
-                      <button
-                        onClick={() => {
-                          if (p.conversation_id && p.conversation_id !== conversationId) void loadConversation(p.conversation_id);
-                          else if (conversationId) document.querySelector("[data-proposal-status='pending']")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                        }}
-                        className="mt-1.5 font-medium text-primary hover:underline"
-                      >
-                        Open in conversation →
-                      </button>
-                    </li>
-                  ))}
-              </ul>
-            )}
+          <Card>
+            <div className="flex items-center justify-between gap-2 border-b border-border px-3 py-2.5">
+              <h3 className="flex items-center gap-1.5 text-[13px] font-semibold tracking-[-0.01em]">
+                <ShieldAlert className="h-3.5 w-3.5 text-warning" /> Pending approvals
+              </h3>
+              {proposals.filter((p) => p.status === "pending").length > 0 && (
+                <Badge color="rgb(var(--warning))" bg="rgb(var(--warning) / 0.12)">
+                  {proposals.filter((p) => p.status === "pending").length}
+                </Badge>
+              )}
+            </div>
+            <div className="px-3 py-2.5">
+              {proposals.filter((p) => p.status === "pending").length === 0 ? (
+                <p className="text-xs text-muted">No proposals are waiting for approval.</p>
+              ) : (
+                <ul className="flex flex-col gap-2">
+                  {proposals
+                    .filter((p) => p.status === "pending")
+                    .slice(0, 4)
+                    .map((p) => (
+                      <li key={p.id} className="rounded-md border border-border bg-subtle px-2.5 py-2 text-xs">
+                        <p className="font-medium text-foreground">{p.action_type === "create_task" ? "Create" : "Update"} “{p.proposed_values?.title || "task"}”</p>
+                        <p className="mt-0.5 text-[11px] text-muted">
+                          {p.project_name || "Project"} · expires {formatDate(p.expires_at)}
+                        </p>
+                        <button
+                          onClick={() => {
+                            if (p.conversation_id && p.conversation_id !== conversationId) void loadConversation(p.conversation_id);
+                            else if (conversationId) document.querySelector("[data-proposal-status='pending']")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                          }}
+                          className="mt-1.5 text-[11.5px] font-medium text-primary hover:underline"
+                        >
+                          Open in conversation →
+                        </button>
+                      </li>
+                    ))}
+                </ul>
+              )}
+            </div>
           </Card>
 
-          <Card className="p-4">
-            <h3 className="flex items-center gap-2 text-sm font-semibold">
-              <Brain className="h-4 w-4 text-primary" /> How the agent works
-            </h3>
-            <ol className="mt-3 space-y-2 text-xs text-muted">
+          <Card>
+            <div className="border-b border-border px-3 py-2.5">
+              <h3 className="flex items-center gap-1.5 text-[13px] font-semibold tracking-[-0.01em]">
+                <Brain className="h-3.5 w-3.5 text-primary" /> How the agent works
+              </h3>
+            </div>
+            <ol className="flex flex-col gap-2 px-3 pb-3 pt-2">
               {[
-                "Classifies your intent and retrieves workspace context",
-                "Plans and runs read-only tools on real project data",
-                "Computes deterministic risk findings from task data",
-                "Prepares a structured proposal for any change",
-                "Waits for your approval, then executes and logs the result",
+                "Understands your request and gathers workspace context",
+                "Runs read-only tools on real project data",
+                "Computes risk findings from task data",
+                "Prepares a proposal for any change",
+                "Waits for approval, then executes and logs the result",
               ].map((step, i) => (
-                <li key={i} className="flex gap-2">
-                  <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary">{i + 1}</span>
+                <li key={i} className="flex gap-2 text-[11.5px] leading-snug text-muted">
+                  <span className="mt-px flex h-4 w-4 shrink-0 items-center justify-center rounded-full bg-primary-muted text-[9.5px] font-semibold text-primary">{i + 1}</span>
                   {step}
                 </li>
               ))}
