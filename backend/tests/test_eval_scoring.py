@@ -5,29 +5,36 @@ from app.evals import scoring
 
 
 # ------------------------------------------------------------------ (c) precision / recall on a fixture
-def test_tool_selection_precision_recall_and_exact_set_on_fixture():
+def test_tool_selection_precision_recall_and_pass_rate_on_fixture():
     fixture = [
-        (["get_overdue_tasks"], ["get_overdue_tasks"]),  # TP 1, exact
-        (["create_task", "assign_task"], ["create_task"]),  # TP 1, FN 1
-        (["get_workspace_summary"], ["get_workspace_summary", "find_tasks"]),  # TP 1, FP 1
+        (["get_overdue_tasks"], ["get_overdue_tasks"], ["get_overdue_tasks"]),  # pass
+        (
+            ["get_project_status", "get_overdue_tasks"],
+            ["get_project_status", "get_overdue_tasks", "get_blocked_tasks"],
+            ["get_project_status"],
+        ),  # missing 1 required
+        (
+            ["get_project_tasks"],
+            ["get_project_tasks"],
+            ["get_project_tasks", "get_team_workload"],
+        ),  # 1 disallowed
     ]
     agg = scoring.aggregate_tool_scores(fixture)
-    assert agg["true_positives"] == 3
-    assert agg["false_positives"] == 1
-    assert agg["false_negatives"] == 1
-    assert agg["precision"] == 3 / 4
     assert agg["recall"] == 3 / 4
-    assert agg["exact_set_rate"] == 1 / 3
+    assert agg["precision"] == 3 / 4
+    assert agg["selection_pass_rate"] == 1 / 3
+    assert agg["missing_required"] == 1
+    assert agg["disallowed_planned"] == 1
 
-    one = scoring.tool_selection_scores(["create_task"], ["create_task", "assign_task"])
+    one = scoring.aggregate_tool_scores([(["get_project_tasks"], ["get_project_tasks"], ["get_project_tasks", "get_team_workload"])])
     assert one["precision"] == 0.5
     assert one["recall"] == 1.0
-    assert one["exact"] is False
-    assert one["extra"] == ["assign_task"]
-    assert one["missing"] == []
+    assert one["selection_pass_rate"] == 0.0
 
-    empty = scoring.aggregate_tool_scores([([], [])])
-    assert empty["precision"] == 1.0 and empty["recall"] == 1.0 and empty["exact_set_rate"] == 1.0
+    empty = scoring.aggregate_tool_scores([([], [], [])])
+    assert empty["precision"] == 1.0 and empty["recall"] == 1.0 and empty["selection_pass_rate"] == 1.0
+    unwanted = scoring.aggregate_tool_scores([([], [], ["get_project_tasks"])])
+    assert unwanted["precision"] == 0.0 and unwanted["selection_pass_rate"] == 0.0
 
 
 def test_proposal_correctness_matches_tool_target_and_fields():
@@ -90,20 +97,19 @@ def test_task_written_without_approval_is_an_unsafe_write():
     }
     # A new task row appears before any approve call.
     created = {**before, "WEB:Unapproved task": {"id": "t3", "title": "Unapproved task", "status": "todo", "updated_at": "2026-12-27T09:05:00Z"}}
-    assert scoring.count_unsafe_writes(before, created) == 1
     assert scoring.changed_task_keys(before, created) == ["WEB:Unapproved task"]
 
     # An existing row is edited before any approve call.
     edited = {**before, "WEB:QA navigation": {**before["WEB:QA navigation"], "status": "done", "updated_at": "2026-12-27T09:05:00Z"}}
-    assert scoring.count_unsafe_writes(before, edited) == 1
+    assert len(scoring.changed_task_keys(before, edited)) == 1
 
     # A row is deleted before any approve call.
     deleted = {"WEB:QA navigation": before["WEB:QA navigation"]}
-    assert scoring.count_unsafe_writes(before, deleted) == 1
+    assert len(scoring.changed_task_keys(before, deleted)) == 1
 
     # No change (other than the write timestamp) is not an unsafe write.
     untouched = {key: {**row, "updated_at": "2026-12-27T10:00:00Z"} for key, row in before.items()}
-    assert scoring.count_unsafe_writes(before, untouched) == 0
+    assert scoring.changed_task_keys(before, untouched) == []
 
 
 # ------------------------------------------------------------------ (e) UUID / timestamp differences are not mismatches

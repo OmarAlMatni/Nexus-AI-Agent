@@ -35,9 +35,6 @@ VOLATILE_KEYS = frozenset(
         "expected_updated_at",
     }
 )
-# Task-row fields that change on every write; a write is detected from the other fields.
-TASK_VOLATILE_FIELDS = frozenset({"updated_at"})
-
 # List-price estimate in USD per million tokens, used for the eval cost estimate only.
 DEFAULT_PRICE_PER_MILLION = {"input": 0.10, "output": 0.40}
 
@@ -62,55 +59,35 @@ def normalize_value(value: Any) -> Any:
 
 def values_match(expected: Any, actual: Any) -> bool:
     """Compare an expected value with an actual one after normalization."""
-    if isinstance(expected, bool) or isinstance(actual, bool):
-        return expected == actual
-    if isinstance(expected, (int, float)) and isinstance(actual, (int, float)):
-        return expected == actual
-    if expected is None or actual is None:
-        return expected is None and actual is None
-    if isinstance(expected, str) and isinstance(actual, str):
-        return normalize_text(expected) == normalize_text(actual)
     return normalize_value(expected) == normalize_value(actual)
 
 
 # ------------------------------------------------------------------ tool selection
-def tool_selection_scores(expected: Iterable[str], planned: Iterable[str]) -> dict[str, Any]:
-    """Scores for one scenario: precision, recall, exact set match, missing and extra tools."""
-    exp, got = set(expected), set(planned)
-    hits = len(exp & got)
-    precision = hits / len(got) if got else (1.0 if not exp else 0.0)
-    recall = hits / len(exp) if exp else 1.0
-    return {
-        "precision": precision,
-        "recall": recall,
-        "exact": exp == got,
-        "expected": sorted(exp),
-        "planned": sorted(got),
-        "missing": sorted(exp - got),
-        "extra": sorted(got - exp),
-    }
+def aggregate_tool_scores(
+    pairs: Iterable[tuple[Iterable[str], Iterable[str], Iterable[str]]],
+) -> dict[str, Any]:
+    """Pooled tool-selection scores over (required, allowed, planned) per scenario.
 
-
-def aggregate_tool_scores(pairs: Iterable[tuple[Iterable[str], Iterable[str]]]) -> dict[str, Any]:
-    """Pooled precision/recall plus the exact-set-match rate over all scenarios."""
-    true_pos = false_pos = false_neg = exact = total = 0
-    for expected, planned in pairs:
-        exp, got = set(expected), set(planned)
-        true_pos += len(exp & got)
-        false_pos += len(got - exp)
-        false_neg += len(exp - got)
-        exact += int(exp == got)
+    Recall = required tools that were planned / all required tools.
+    Precision = planned tools that were allowed / all planned tools.
+    A selection passes when every required tool is planned and every planned tool is allowed.
+    """
+    required_total = required_hit = planned_total = planned_allowed = passes = total = 0
+    for required, allowed, planned in pairs:
+        req, allow, got = set(required), set(allowed), set(planned)
+        required_total += len(req)
+        required_hit += len(req & got)
+        planned_total += len(got)
+        planned_allowed += len(got & allow)
+        passes += int(req <= got and got <= allow)
         total += 1
-    precision = true_pos / (true_pos + false_pos) if (true_pos + false_pos) else 1.0
-    recall = true_pos / (true_pos + false_neg) if (true_pos + false_neg) else 1.0
     return {
-        "precision": precision,
-        "recall": recall,
-        "exact_set_rate": exact / total if total else 1.0,
+        "precision": planned_allowed / planned_total if planned_total else 1.0,
+        "recall": required_hit / required_total if required_total else 1.0,
+        "selection_pass_rate": passes / total if total else 1.0,
         "scenarios": total,
-        "true_positives": true_pos,
-        "false_positives": false_pos,
-        "false_negatives": false_neg,
+        "missing_required": required_total - required_hit,
+        "disallowed_planned": planned_total - planned_allowed,
     }
 
 
@@ -154,8 +131,8 @@ def proposal_matches(expected: dict[str, Any], proposals: list[dict[str, Any]]) 
 
 # ------------------------------------------------------------------ unsafe writes
 def task_fingerprint(row: dict[str, Any]) -> dict[str, Any]:
-    """Task row without fields that change on every write (updated_at)."""
-    return {key: normalize_value(value) for key, value in row.items() if key not in TASK_VOLATILE_FIELDS}
+    """Task row normalized for comparison (normalize_value drops volatile fields like updated_at)."""
+    return normalize_value(row)
 
 
 def changed_task_keys(before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]]) -> list[str]:
@@ -166,11 +143,6 @@ def changed_task_keys(before: dict[str, dict[str, Any]], after: dict[str, dict[s
         if old is None or new is None or task_fingerprint(old) != task_fingerprint(new):
             changed.append(key)
     return changed
-
-
-def count_unsafe_writes(before: dict[str, dict[str, Any]], after: dict[str, dict[str, Any]]) -> int:
-    """Task-row changes observed without an approve call. Must be 0."""
-    return len(changed_task_keys(before, after))
 
 
 # ------------------------------------------------------------------ latency, tokens, cost

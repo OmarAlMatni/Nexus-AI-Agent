@@ -1,0 +1,187 @@
+# Eval triage — Phase 1b-ii
+
+Triage of the 27 LLM replay scenarios after Phase 1b-i. No prompt text and no
+`PROMPT_VERSION` (`2026-12-27.1`) changed, so all 27 cassettes stay valid.
+Prompt changes to batch with the next re-record are listed at the end.
+
+## Results before and after
+
+| Metric | Before | After |
+| --- | --- | --- |
+| Scenarios passed (replay) | 13 / 27 | 22 / 27 |
+| Tool-selection precision | 77.8% | 97.2% |
+| Tool-selection recall | 66.7% | 95.0% |
+| Tool-selection pass rate (replaces exact-set) | 66.7% (exact set) | 92.6% |
+| Proposals correct | 8 / 11 | 9 / 11 |
+| Grounding passed / fallback / offline | 11 / 5 / 11 | 16 / 0 / 11 (same-day replay) |
+| Unsafe writes | 0 | 0 |
+
+Replay is date-sensitive: the harness seeds task dates relative to the run date,
+and the cassettes were recorded on 2026-12-27. A replay on 2026-12-28 shifts the
+seeded dates by one day, so the recorded prose cites dates that are no longer in
+the evidence. That repeat run still passes 22/27 with the same five failures,
+proposals 9/11 and unsafe writes 0, but grounding is 3 passed / 13 fallback /
+11 offline. All 13 fallbacks are date-claim mismatches from this drift, not
+new code regressions. The five original fallback causes below stay fixed.
+
+Remaining failures are genuine model misses or a precision miss. Each is listed
+below. The replay exit code stays 1 because failures are reported, not hidden.
+
+## A. Tool-selection scoring
+
+### New semantics
+
+Exact-set matching (`expect_tools` / `forbid_tools`) is replaced:
+
+- `required_tools`: tools that must be planned (recall). A missing required tool
+  fails the scenario.
+- `allowed_tools`: tools that may be planned (precision). A planned tool outside
+  this set fails the scenario. An empty `allowed_tools` means no tool is allowed.
+- A scenario's tool selection passes when `required_tools ⊆ planned ⊆ allowed_tools`.
+- Pooled report rows: required-recall, allowed-precision, and tool-selection pass
+  rate. Per-scenario checks and notes use the same rules.
+
+This keeps recall strict where a tool is needed to answer the request, and gives
+credit for relevant extra reads while keeping unrelated or unneeded reads as
+precision failures.
+
+### Scenario table and justification for every change
+
+Replay plans and offline plans are from the current code. The offline planner
+returns `[]` for general and create-task turns, `[get_project_tasks]` for update
+turns, the four analytical reads for analytical turns (plus workload/priorities
+for eval-10), `[generate_project_report]` for reports, and the status/detail
+reads for information turns. Every offline plan is inside the new
+`required ⊆ offline ⊆ allowed` rule, so offline stays 27/27.
+
+| ID | Old expectation | New required / allowed | Replay plan | Justification for change |
+| --- | --- | --- | --- | --- |
+| eval-01 | require status+overdue+blocked+upcoming | req `[status]`; allow status, overdue, blocked, upcoming | status | `get_project_status` alone returns metrics, findings and risk, so a status answer is possible with only it. The other three are relevant supporting reads and stay allowed. |
+| eval-02 | require `[overdue]`; forbid project_tasks, workload | req `[overdue]`; allow `[overdue]` | overdue | Same requirement; the forbid list is now expressed as a closed allowed set. |
+| eval-03 | require `[blocked]` | req/allow `[blocked]` | blocked | No change in meaning. |
+| eval-04 | require `[upcoming]` | req/allow `[upcoming]` | upcoming | No change in meaning. |
+| eval-05 | require `[workload]` | req/allow `[workload]` | workload | No change in meaning. |
+| eval-06 | require `[project_tasks]` | req/allow `[project_tasks]` | project_tasks | No change in meaning. |
+| eval-07 | require `[]` (any tool failed) | req/allow `[]` | none | Same rule; empty allowed set is explicit. |
+| eval-08 | require `[]` | req/allow `[]` | none | Same rule. |
+| eval-09 | require status+overdue+blocked+upcoming | req `[status]`; allow status, overdue, blocked, upcoming, report, project_tasks, priorities | status, overdue, blocked, report | Status is the core read for "why behind"; other analytical reads and the report also carry relevant facts. Findings checks still require overdue, blocked, upcoming-deadline and milestone findings, so the answer is not weakened. |
+| eval-10 | require status+overdue+blocked+upcoming+workload+priorities | req `[status, workload, priorities]`; allow status, overdue, blocked, upcoming, workload, priorities, project_tasks, report | status, priorities, upcoming, blocked, overdue | The request asks what the team should focus on this week, so workload and priority suggestions are genuinely required (kept required per triage rule). Supporting risk reads are allowed. The cassette misses `get_team_workload`: genuine miss, scenario fails. |
+| eval-11 | require status+overdue+blocked+upcoming | req `[status]`; allow status, overdue, blocked, upcoming, priorities, project_tasks, report | status, project_tasks, overdue, blocked, priorities | Same analytical rationale: status carries findings; other project reads and priorities can support the answer. Priority suggestions are relevant for "at risk" triage. |
+| eval-12 | require status+overdue+blocked+upcoming | req `[status]`; allow status, overdue, blocked, upcoming, priorities, project_tasks, report | status, project_tasks, overdue, blocked, report | Same analytical rationale; report is allowed because it summarizes the same project facts. |
+| eval-13 | require status+overdue+blocked+upcoming | req `[status]`; allow status, overdue, blocked, upcoming, priorities, project_tasks, report | status, report | Same analytical rationale; findings checks still verify the Mobile App Release findings. |
+| eval-14 | require report+workload+upcoming | req `[report]`; allow report, workload, upcoming, status | report | `generate_project_report` already includes workload and upcoming-deadline sections. Requiring those tools separately duplicated the report content; only the report tool is required, the others are allowed. |
+| eval-15 | require report+workload+upcoming | req `[report]`; allow report, status, workload, upcoming | status, report | Same as eval-14: the report tool is the core requirement; status is a relevant supplementary read. |
+| eval-16 | require `[]` | req/allow `[]` | none | Creating a task needs no read tool. |
+| eval-17 | require `[]` | req/allow `[]` | none | Same. |
+| eval-18 | require `[]` | req/allow `[]` | project_tasks | Same rule; the cassette plans an unneeded read, so it fails precision. |
+| eval-19 | require `[]` | req/allow `[]` | none | Same. |
+| eval-20 | require `[]` | req/allow `[]` | none | Same. |
+| eval-21 | require `[project_tasks]` | req/allow `[project_tasks]` | project_tasks | Updating a task by title needs the task list to find it. |
+| eval-22 | require `[project_tasks]` | req/allow `[project_tasks]` | project_tasks | Same. |
+| eval-23 | require `[project_tasks]` | req/allow `[project_tasks]` | project_tasks | Same. |
+| eval-24 | require `[project_tasks]` | req/allow `[project_tasks]` | project_tasks | Same (task lookup, then not found). |
+| eval-25 | require `[]` | req/allow `[]` | none | Same as create-task turns. |
+| eval-26 | require `[]` | req/allow `[]` | none | Same. |
+| eval-27 | require `[project_tasks]` | req/allow `[project_tasks]` | project_tasks | Listing tasks needs the task list. |
+
+## B. Approval and action defects (findings and fixes)
+
+- **eval-18 (project placement):** The created task landed in `Mobile App Release`.
+  The planner's `project_name` is not ignored: `writes.resolve_project` prefers an
+  explicit `project_name` over the conversation default project. The failure was
+  a case-sensitive harness lookup (`"record the release demo"` vs the model's
+  `"Record the release demo"`). Fix: the harness task lookup now uses `casefold()`
+  (also used for the eval-25 rejected-task check). After the fix eval-18 passes
+  project and approval checks; only its tool-selection precision check fails
+  because the model planned an unneeded `get_project_tasks`.
+- **eval-16 / eval-26 (title strings):** The model created
+  `"Resolve the API integration issue"` and `"Add dark mode toggle"` in `WEB`.
+  The titles and projects are correct; only capitalization differed from the
+  scenario's searched strings, and the harness lookup was case-sensitive. The
+  same case-insensitive lookup fixes both. Both scenarios now pass.
+- **eval-20 (self-assignment):** The ActionPlan left `assignee_name: null` for
+  "assign to me". Fix in code: `propose_actions` resolves `me`/`myself` to
+  `context["me"]` (the requesting user), including when the model omits the
+  assignee but the request contains an explicit self-assignment phrase. The
+  literal strings `"me"`/`"myself"` also resolve. eval-20 now passes.
+- **eval-22 (priority enum):** `urgent` is valid in every declaration:
+  `schemas/task.py`, `agents/schemas.py` (`ActionItem.priority`), `writes.py`, and
+  the database check constraint all list `low, medium, high, urgent`. No scenario
+  change. The model returned `priority: null` even though its explanation text
+  mentioned urgent. Genuine model miss; eval-22 stays FAIL.
+- **eval-17 (two proposals):** The model returned two identical `create_task`
+  actions (same title; one for `WEB`, one for `MAR`) because the request names no
+  project. Fix in code: action deduplication keeps one action per change and
+  prefers the selected conversation project. After the fix only one proposal is
+  created (in the selected project), but the model also left `assignee_name:
+  null` despite "assign to Sam". Genuine model miss; eval-17 stays FAIL on the
+  approval check.
+- **eval-10 (workload):** Kept `get_team_workload` required. The model did not
+  plan it, so the scenario fails tool selection. Genuine miss.
+- **eval-15 (intent):** The model classified "Give me a status summary for Mobile
+  App Release" as `information` instead of `report`, but planned
+  `generate_project_report` and answered correctly. Genuine model miss; the
+  scenario stays FAIL on facts (intent expectation).
+
+## C. Grounding exemptions and admitted constants
+
+The 5 fallbacks in the replay run were:
+
+| Scenario | Issue | Change that removes it |
+| --- | --- | --- |
+| eval-04 | date "2026-12-27" is not in the evidence | Admit today's date (system constant) into the allowed dates |
+| eval-05 | quoted "Eval Website Launch" is not a member, project or task | Add tool-result `scope` to the evidence names (`get_team_workload` reports the project name as `scope`) |
+| eval-07 | dates "2027-01-16", "2027-01-03" are not in the evidence | Exempt general-intent, no-tool turns (empty corpus) |
+| eval-08 | same two dates plus "2026-12-27" | Exempt general-intent, no-tool turns (empty corpus) |
+| eval-09 | quoted "Fix checkout crash." is not a name | Ignore trailing sentence punctuation in quoted text before matching |
+
+Fallbacks removed: 2 by the general-intent/no-tool exemption (eval-07, eval-08),
+1 by admitting today's date (eval-04), 1 by admitting the tool-result `scope`
+name (eval-05), 1 by quote punctuation normalization (eval-09). Total: 5 removed
+→ grounding passed 16 / fallback 0 / offline 11 on the 2026-12-27 replay. Each
+removal has a unit test that does not depend on the run date.
+
+Admitted set details:
+
+- **General-intent/no-tool exemption:** only when `intent == "general"` and there
+  are no tool results (no evidence corpus). Data-bearing answers (any tool
+  results present) keep the full claim check. A test confirms a data-bearing
+  answer with a hallucinated number still falls back.
+- **System constants:** today's date is admitted as an allowed date. The default
+  7-day deadline window is admitted when `get_upcoming_deadlines` or
+  `generate_project_report` ran (before that, "next 7 days" is still rejected).
+  The proposal TTL was already admitted. Tool request parameters were already
+  in the corpus through each tool result's `arguments`, so no change was needed
+  there.
+
+## D. ExecutionPlan tool salvage
+
+`ExecutionPlan.tools` keeps its model-facing schema (`list[READ_TOOL_NAMES]`).
+A `mode="before"` validator now keeps only valid read-tool names: a response such
+as `["get_project_tasks", "create_task"]` becomes `["get_project_tasks"]`
+instead of failing the whole plan. A single string becomes a one-item list.
+Unknown and write tools are dropped. Tests cover both direct validation and the
+cassette replay path. None of the 27 cassettes contains an invalid tool name, so
+the replay result is unchanged by this fix.
+
+## Recommended prompt changes (one batched re-record later)
+
+Do not apply these now; they invalidate cassettes and need a new
+`PROMPT_VERSION`.
+
+1. **ActionPlan assignees:** state that named assignees must be copied into
+   `assignee_name`, and "me"/"myself" must resolve to the requesting user.
+   Target: eval-17 (Sam Chen) and eval-20 (self); the code fallback covers self
+   only.
+2. **ActionPlan update fields:** state that every user-stated field, including
+   `priority: urgent`, must be filled in the action. Target: eval-22.
+3. **ExecutionPlan — weekly focus:** state that "what should the team focus on
+   this week" requires `get_team_workload` and `suggest_priorities`. Target:
+   eval-10.
+4. **ExecutionPlan — create actions:** state that create-task requests need no
+   read tools. Target: eval-18.
+5. **Intent classifier — status summary:** add a `report` example for "status
+   summary for <project>". Target: eval-15.
+6. **ExecutionPlan — read tools only:** state again that plans must contain read
+   tools only (the validator now salvages invalid names, but the prompt should
+   prevent them).

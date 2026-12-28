@@ -1,4 +1,5 @@
 """Phase 1a grounding validator tests. No API key or network call is used."""
+from datetime import date
 from decimal import Decimal
 from types import SimpleNamespace
 
@@ -332,3 +333,50 @@ def test_offline_api_run_records_offline_grounding(client, demo):
     run = client.get(f"/api/ai/runs/{done['run_id']}", headers=h).json()
     assert run["mode"] == "offline"
     assert run["grounding"] == "offline"
+
+
+# ------------------------------------------------------------------ (f) Phase 1b-ii exemptions and admitted constants
+def test_general_intent_no_tool_turn_skips_claim_checks():
+    state = {"intent": "general", "mode": "llm", "tool_results": [], "risk_findings": [], "proposed_actions": []}
+    prose = "Hello! The deadline is 2027-01-03 and “Unknown Project” has 99 tasks."
+    status, text = grounding.finalize_llm_response(prose, state)
+    assert status == "passed"
+    assert text == prose
+
+
+def test_data_bearing_turn_still_rejects_unsupported_claims():
+    state = evidence_state()
+    state["mode"] = "llm"
+    prose = "There are 7 overdue tasks in Website Redesign."
+    status, text = grounding.finalize_llm_response(prose, state)
+    assert status == "fallback"
+    assert prose not in text
+
+
+def test_today_and_default_7_day_window_are_admitted():
+    state = evidence_state()
+    assert grounding.validate_prose(f"Today is {date.today().isoformat()}.", state) == []
+    assert grounding.validate_prose("The default window is 7 days.", state)  # no deadline tool ran
+    state["tool_results"].append(
+        {
+            "tool": "get_upcoming_deadlines",
+            "arguments": {"days": 7},
+            "ok": True,
+            "data": {"window_days": 7, "upcoming_tasks": [], "project_deadlines": []},
+        }
+    )
+    assert grounding.validate_prose("The default window is 7 days.", state) == []
+
+
+def test_quote_trailing_punctuation_and_scope_name_match_evidence():
+    state = evidence_state()
+    assert grounding.validate_prose("“Fix checkout on mobile.” is overdue.", state) == []
+    state["tool_results"] = [
+        {
+            "tool": "get_team_workload",
+            "arguments": {},
+            "ok": True,
+            "data": {"scope": "Eval Website Launch", "members": [], "average_open_tasks": 0},
+        }
+    ]
+    assert grounding.validate_prose("Workload for “Eval Website Launch” is balanced.", state) == []

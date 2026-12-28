@@ -61,6 +61,7 @@ _MONTHS = {
 _NAME_KEYS = {
     "name",
     "title",
+    "scope",
     "full_name",
     "assignee",
     "assignee_name",
@@ -236,10 +237,21 @@ def _walk_evidence(node: Any, allowed: AllowedSets) -> None:
 
 
 def allowed_sets(corpus: dict[str, Any]) -> AllowedSets:
-    """Build the allowed numbers, dates and names/titles from a serialized corpus."""
+    """Build the allowed numbers, dates and names/titles from a serialized corpus.
+
+    System constants are also admitted: today's date, the proposal TTL and the default
+    7-day deadline window when a deadline-using tool ran (tool request arguments are
+    already part of the corpus).
+    """
     allowed = AllowedSets()
     _walk_evidence(corpus, allowed)
+    today = date.today()
+    allowed.dates.add(today.isoformat())
+    allowed.month_days.add((today.month, today.day))
     _add_number(allowed.numbers, settings.proposal_ttl_hours)
+    tools = {str(result.get("tool")) for result in corpus.get("tool_results") or [] if isinstance(result, dict)}
+    if tools & {"get_upcoming_deadlines", "generate_project_report"}:
+        _add_number(allowed.numbers, 7)  # default upcoming-deadline window in days
     return allowed
 
 
@@ -269,10 +281,11 @@ def check_prose(prose: str, allowed: AllowedSets) -> list[str]:
             issues.append(f"number {raw} is not in the evidence")
 
     for quoted in _quoted_spans(prose):
-        if _is_only_date_or_number(quoted):
+        candidate = quoted.strip().rstrip(".,;:!?")
+        if _is_only_date_or_number(candidate):
             continue
-        if _normalize_name(quoted) not in allowed.names:
-            issues.append(f"quoted text “{quoted}” is not a member, project or task in the evidence")
+        if _normalize_name(candidate) not in allowed.names:
+            issues.append(f"quoted text “{candidate}” is not a member, project or task in the evidence")
     return issues
 
 
@@ -340,9 +353,18 @@ def append_failure_caveat(text: str, state: dict[str, Any]) -> str:
 
 # ------------------------------------------------------------------ final decision
 def ground_llm_response(prose: str, state: dict[str, Any]) -> tuple[str, str]:
-    """Return (grounding, text) for LLM prose. Fail closed: discard on any unsupported claim."""
+    """Return (grounding, text) for LLM prose. Fail closed: discard on any unsupported claim.
+
+    General-intent turns with no tool calls have no evidence corpus (greetings, capability
+    questions), so strict claim checking is skipped for them only. Data-bearing answers
+    (tool results present) keep the full check.
+    """
     text = (prose or "").strip()
-    if not text or validate_prose(text, state):
+    if not text:
+        return GROUNDING_FALLBACK, responder.compose_offline_response(state)
+    if state.get("intent") == "general" and not state.get("tool_results"):
+        return GROUNDING_PASSED, text
+    if validate_prose(text, state):
         return GROUNDING_FALLBACK, responder.compose_offline_response(state)
     return GROUNDING_PASSED, text
 

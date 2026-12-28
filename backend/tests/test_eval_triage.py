@@ -1,0 +1,65 @@
+"""Phase 1b-ii triage tests: plan salvage, self-assign resolution and action dedupe."""
+import json
+
+from app.agents import graph, llm, prompts, schemas
+
+
+def test_execution_plan_salvages_read_tools_from_write_tool_names():
+    plan = schemas.ExecutionPlan(
+        tools=["create_task", "get_overdue_tasks", "update_task", "nonsense", "get_project_status"],
+        needs_risk_analysis=False,
+    )
+    assert plan.tools == ["get_overdue_tasks", "get_project_status"]
+
+
+def test_replay_plan_with_write_tool_keeps_valid_read_tools(monkeypatch, tmp_path):
+    monkeypatch.setenv("EVAL_CASSETTE_MODE", "replay")
+    monkeypatch.setenv("EVAL_CASSETTE_DIR", str(tmp_path))
+    (tmp_path / "salvage-plan.json").write_text(
+        json.dumps(
+            {
+                "scenario": "salvage-plan",
+                "prompt_version": prompts.PROMPT_VERSION,
+                "model": "cassette-test",
+                "calls": [
+                    {
+                        "index": 0,
+                        "kind": "structured",
+                        "schema": "ExecutionPlan",
+                        "request": {"system": "s", "user": "u"},
+                        "response": {"tools": ["create_task", "get_project_tasks"], "needs_risk_analysis": False},
+                        "usage": None,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    llm.set_eval_scenario("salvage-plan")
+    try:
+        plan = llm.structured_call(schemas.ExecutionPlan, "sys", "hi")
+    finally:
+        llm.set_eval_scenario(None)
+    assert plan.tools == ["get_project_tasks"]
+
+
+def test_me_and_myself_resolve_to_requesting_user():
+    assert graph._resolve_assignee_name("me", "Quinn Owner", False) == "Quinn Owner"
+    assert graph._resolve_assignee_name("myself", "Quinn Owner", False) == "Quinn Owner"
+    assert graph._resolve_assignee_name(None, "Quinn Owner", True) == "Quinn Owner"
+    assert graph._resolve_assignee_name(None, "Quinn Owner", False) is None
+    assert graph._resolve_assignee_name("Alex Rivera", "Quinn Owner", True) == "Alex Rivera"
+    assert graph.SELF_ASSIGN_RE.search("Create a task and assign it to me.") is not None
+    assert graph.SELF_ASSIGN_RE.search("Create a task and assign it to Sam.") is None
+
+
+def test_duplicate_actions_prefer_the_selected_project():
+    def action(project: str, title: str = "Update the onboarding guide") -> schemas.ActionItem:
+        return schemas.ActionItem(tool_name="create_task", project_name=project, title=title, explanation="x")
+
+    items = [action("Mobile App Release"), action("Eval Website Launch")]
+    kept = graph._dedupe_actions(items, "Eval Website Launch")
+    assert [(a.project_name, a.title) for a in kept] == [("Eval Website Launch", "Update the onboarding guide")]
+
+    distinct = [action("Eval Website Launch"), action("Eval Website Launch", "Another task")]
+    assert len(graph._dedupe_actions(distinct, "Eval Website Launch")) == 2

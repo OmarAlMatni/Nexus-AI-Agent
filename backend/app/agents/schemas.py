@@ -1,6 +1,6 @@
-from typing import Literal
+from typing import Literal, get_args
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 Intent = Literal["information", "analytical", "action", "report", "general"]
 
@@ -21,10 +21,23 @@ class IntentDecision(BaseModel):
     reasoning: str = Field(description="One short sentence why this intent was chosen.")
 
 
+_READ_TOOL_NAME_SET = frozenset(get_args(READ_TOOL_NAMES))
+
+
 class ExecutionPlan(BaseModel):
     tools: list[READ_TOOL_NAMES] = Field(description="Read-only tools needed to answer the request. Do not add unnecessary tools.")
     needs_risk_analysis: bool = Field(description="True if the request needs project risk/health analysis.")
     project_name: str | None = Field(default=None, description="Project mentioned in the request, if any.")
+
+    @field_validator("tools", mode="before")
+    @classmethod
+    def _keep_read_tools(cls, value):
+        """Drop unknown or write tool names instead of failing the whole plan."""
+        if isinstance(value, str):
+            value = [value]
+        if not isinstance(value, list):
+            return value
+        return [name for name in value if isinstance(name, str) and name in _READ_TOOL_NAME_SET]
 
 
 class ActionItem(BaseModel):

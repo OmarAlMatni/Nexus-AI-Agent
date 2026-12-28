@@ -128,6 +128,14 @@ def _replay_entry(kind: str, schema_name: str | None) -> dict[str, Any]:
                     "Replay never records; record it first with the eval harness --record flag."
                 )
             data = json.loads(path.read_text(encoding="utf-8"))
+            recorded_version = data.get("prompt_version")
+            current_version = _prompt_version()
+            if recorded_version != current_version:
+                raise CassetteError(
+                    f"Cassette '{scenario}' was recorded with prompt_version {recorded_version!r}, "
+                    f"but the current PROMPT_VERSION is {current_version!r}. "
+                    "The prompt changed; re-record the scenario with the eval harness --record flag."
+                )
             _state.calls = list(data.get("calls") or [])
             _state.index = 0
             _state.loaded_for = scenario
@@ -215,14 +223,22 @@ def _messages(system: str, user: str) -> list[tuple[str, str]]:
 
 
 def _usage(message: Any) -> dict[str, Any] | None:
+    """Token usage on one message or stream chunk. Returns None for all-zero usage."""
     usage = getattr(message, "usage_metadata", None)
     if not isinstance(usage, dict) or not usage:
         return None
-    return {
-        "input_tokens": usage.get("input_tokens"),
-        "output_tokens": usage.get("output_tokens"),
-        "total_tokens": usage.get("total_tokens"),
+    counts = {
+        "input_tokens": usage.get("input_tokens") or 0,
+        "output_tokens": usage.get("output_tokens") or 0,
+        "total_tokens": usage.get("total_tokens") or 0,
     }
+    return counts if any(counts.values()) else None
+
+
+def _sum_usage(first: dict[str, Any] | None, second: dict[str, Any]) -> dict[str, Any]:
+    if first is None:
+        return second
+    return {key: first[key] + second[key] for key in second}
 
 
 def structured_call(schema: type[T], system: str, user: str) -> T:
@@ -278,8 +294,10 @@ def stream_text(system: str, user: str) -> Iterator[str]:
         if text:
             pieces.append(text)
             yield text
+        # Streaming usage arrives as per-chunk increments, and the last chunk is
+        # often all zeros, so keep the sum of every non-zero chunk.
         chunk_usage = _usage(chunk)
         if chunk_usage:
-            usage = chunk_usage
+            usage = _sum_usage(usage, chunk_usage)
     if mode == "record":
         _record_call("stream", None, system, user, "".join(pieces), usage)

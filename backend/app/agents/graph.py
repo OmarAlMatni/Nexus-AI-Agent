@@ -8,6 +8,7 @@ START -> classify_intent -> retrieve_context -> plan_execution -> execute_tools
 from datetime import date, datetime, timezone
 import json
 import logging
+import re
 from typing import Any
 import uuid
 
@@ -31,6 +32,10 @@ from app.services.risk import assess_project, deterministic_summary
 logger = logging.getLogger("nexus.agent")
 
 PROJECT_SCOPED_INTENTS = {"information", "analytical", "report"}
+SELF_ASSIGN_RE = re.compile(
+    r"\b(?:assign(?:ed)?\s+(?:it\s+|this\s+|the\s+task\s+|task\s+)?to|assignee\s*(?:is|:)\s*|assigned\s+to)\s+(?:me|myself)\b",
+    re.I,
+)
 
 
 def _emit(state: AgentState, event: dict[str, Any]) -> list[dict[str, Any]]:
@@ -333,6 +338,46 @@ def _resolve_due(value: str | None) -> date | None:
     raise ValueError(f"unreadable due date “{value}”. Use YYYY-MM-DD.")
 
 
+def _resolve_assignee_name(item_name: str | None, me_name: str | None, self_requested: bool) -> str | None:
+    """Resolve 'me'/'myself' to the requesting user's name deterministically."""
+    if me_name and ((item_name or "").strip().lower() in ("me", "myself") or (not item_name and self_requested)):
+        return me_name
+    return item_name
+
+
+def _action_signature(item: schemas.ActionItem) -> tuple[Any, ...]:
+    return (
+        item.tool_name,
+        (item.title or "").strip().lower(),
+        (item.task_title or "").strip().lower(),
+        item.description,
+        item.status,
+        item.priority,
+        (item.assignee_name or "").strip().lower(),
+        item.due_date,
+        item.is_critical,
+    )
+
+
+def _dedupe_actions(items: list[schemas.ActionItem], selected_project: str | None) -> list[schemas.ActionItem]:
+    """Drop duplicate actions that differ only by project; prefer the selected project."""
+    selected = (selected_project or "").strip().lower()
+    kept: list[schemas.ActionItem] = []
+    index_by_signature: dict[tuple[Any, ...], int] = {}
+    for item in items:
+        signature = _action_signature(item)
+        if signature not in index_by_signature:
+            index_by_signature[signature] = len(kept)
+            kept.append(item)
+            continue
+        existing = kept[index_by_signature[signature]]
+        existing_project = (existing.project_name or "").strip().lower()
+        item_project = (item.project_name or "").strip().lower()
+        if selected and existing_project != selected and item_project == selected:
+            kept[index_by_signature[signature]] = item
+    return kept
+
+
 def _extract_action_items(state: AgentState, db: Session) -> tuple[list[schemas.ActionItem], list[str], str, list[str]]:
     """Returns (items, errors, mode, warnings)."""
     context = dict(state.get("context") or {})
@@ -383,14 +428,19 @@ def propose_actions(state: AgentState) -> dict[str, Any]:
         run_id = uuid.UUID(state["run_id"]) if state.get("run_id") else None
         conv_id = uuid.UUID(state["conversation_id"]) if state.get("conversation_id") else None
         items, errors, mode, warnings = _extract_action_items(state, db)
+        context = state.get("context") or {}
+        me_name = context.get("me")
+        self_requested = bool(SELF_ASSIGN_RE.search(state.get("user_message") or ""))
+        items = _dedupe_actions(items, (context.get("project") or {}).get("name"))
         ctx = ToolContext(db=db, workspace_id=ws_id, user_id=user_id, project_id=uuid.UUID(state["project_id"]) if state.get("project_id") else None)
         for item in items:
             try:
+                assignee_name = _resolve_assignee_name(item.assignee_name, me_name, self_requested)
                 if item.tool_name == "create_task":
                     project = writes.resolve_project(ctx, project_name=item.project_name)
                     assignee_id = None
-                    if item.assignee_name:
-                        member = writes.resolve_member(ctx, item.assignee_name)
+                    if assignee_name:
+                        member = writes.resolve_member(ctx, assignee_name)
                         assignee_id = member.id
                     if not item.title:
                         raise ToolError("A task title is required to create a task.")
@@ -434,8 +484,8 @@ def propose_actions(state: AgentState) -> dict[str, Any]:
                         fields["status"] = item.status
                     if item.priority:
                         fields["priority"] = item.priority
-                    if item.assignee_name:
-                        fields["assignee_id"] = writes.resolve_member(ctx, item.assignee_name).id
+                    if assignee_name:
+                        fields["assignee_id"] = writes.resolve_member(ctx, assignee_name).id
                     if item.due_date:
                         fields["due_date"] = _resolve_due(item.due_date)
                     if item.is_critical is not None:

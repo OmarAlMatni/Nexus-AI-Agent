@@ -133,6 +133,26 @@ def test_replay_raises_on_missing_cassette_and_kind_mismatch(monkeypatch, tmp_pa
         llm.structured_call(schemas.IntentDecision, "sys", "hi")
 
 
+def test_replay_rejects_cassette_recorded_with_a_different_prompt_version(monkeypatch, tmp_path):
+    monkeypatch.setenv("EVAL_CASSETTE_MODE", "replay")
+    monkeypatch.setenv("EVAL_CASSETTE_DIR", str(tmp_path))
+    path = tmp_path / "old-prompt.json"
+    path.write_text(
+        json.dumps(
+            {
+                "scenario": "old-prompt",
+                "prompt_version": "1999-01-01.1",
+                "model": "cassette-test",
+                "calls": [{"index": 0, "kind": "text", "request": {"system": "s", "user": "u"}, "response": "old", "usage": None}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    llm.set_eval_scenario("old-prompt")
+    with pytest.raises(llm.CassetteError, match="prompt_version"):
+        llm.text_call("sys", "hi")
+
+
 # ------------------------------------------------------------------ record path (no Gemini)
 class _RecordFakeModel:
     """Fake chat model that supports the include_raw structured seam."""
@@ -156,11 +176,10 @@ class _RecordFakeModel:
         return SimpleNamespace(content="risk", usage_metadata={})
 
     def stream(self, messages):
-        yield SimpleNamespace(content="Here are the overdue tasks. ", usage_metadata=None)
-        yield SimpleNamespace(
-            content="Open one to see its owner.",
-            usage_metadata={"input_tokens": 20, "output_tokens": 8, "total_tokens": 28},
-        )
+        # Gemini streams usage as per-chunk increments and ends with an all-zero chunk.
+        yield SimpleNamespace(content="Here are the overdue tasks. ", usage_metadata={"input_tokens": 20, "output_tokens": 3, "total_tokens": 23})
+        yield SimpleNamespace(content="Open one to see its owner.", usage_metadata={"input_tokens": 0, "output_tokens": 5, "total_tokens": 5})
+        yield SimpleNamespace(content="", usage_metadata={"input_tokens": 0, "output_tokens": 0, "total_tokens": 0})
 
 
 def test_record_mode_writes_calls_in_order_with_usage(client, demo, monkeypatch, tmp_path):
