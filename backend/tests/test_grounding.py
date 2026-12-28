@@ -368,6 +368,12 @@ def test_today_and_default_7_day_window_are_admitted():
     assert grounding.validate_prose("The default window is 7 days.", state) == []
 
 
+def test_grounding_today_follows_eval_clock(monkeypatch):
+    monkeypatch.setenv("EVAL_TODAY", "2026-12-27")
+    state = evidence_state()
+    assert grounding.validate_prose("Today is 2026-12-27.", state) == []
+
+
 def test_quote_trailing_punctuation_and_scope_name_match_evidence():
     state = evidence_state()
     assert grounding.validate_prose("“Fix checkout on mobile.” is overdue.", state) == []

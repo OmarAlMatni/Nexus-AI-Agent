@@ -21,7 +21,10 @@ LLM_MODE=llm and EVAL_CASSETTE_MODE=replay (or record). The harness sends
 `X-Eval-Scenario: <scenario id>` on every chat request; the server answers each model
 call from `backend/evals/cassettes/<scenario>.json`, so replay needs no API key and
 makes zero Gemini calls. `--record` is the only way to write cassettes; re-recording
-changes the cassette files, which then show up as a reviewable git diff.
+changes the cassette files, which then show up as a reviewable git diff. In replay the
+harness pins the eval clock (`EVAL_TODAY`) and seed dates to the cassette recording
+date (`recorded_on`, or inferred from `today` in the recorded requests), so results do
+not change after the UTC date changes.
 
 LLM scenarios are scored on structured fields only (intent, tool set, proposal payload,
 approval workflow, unsafe writes, grounding), never on exact prose. In LLM mode the
@@ -77,11 +80,24 @@ from app.core.security import hash_password  # noqa: E402
 from app.agents import prompts  # noqa: E402
 from app.core.config import settings  # noqa: E402
 from app.database.session import SessionLocal  # noqa: E402
-from app.evals import scoring  # noqa: E402
+from app.evals import replay_date, scoring  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import User, Workspace, WorkspaceMember  # noqa: E402
 
+def _pin_eval_date(cassette_mode: str) -> date:
+    """Set TODAY; replay pins EVAL_TODAY and seed dates to the cassette recording date."""
+    global TODAY
+    if cassette_mode == "replay":
+        TODAY = replay_date.recording_date(CASSETTE_DIR) or date.today()
+        os.environ["EVAL_TODAY"] = TODAY.isoformat()
+    else:
+        TODAY = date.today()
+    return TODAY
+
+
 TODAY = date.today()
+if (os.environ.get("EVAL_CASSETTE_MODE") or "").strip().lower() == "replay":
+    _pin_eval_date("replay")
 WEB = "Eval Website Launch"
 MAR = "Mobile App Release"
 PROJECT_KEYS = {WEB: "WEB", MAR: "MAR"}
@@ -820,7 +836,7 @@ def write_report(results: list[dict[str, Any]], mode: str, prompt_version: str |
     lines.append("# Agent evaluation results")
     lines.append("")
     lines.append(
-        f"_Last run: {TODAY.isoformat()} · agent mode: `{mode}` · prompt_version: `{prompt_version or 'unknown'}` · "
+        f"_Last run: {date.today().isoformat()} · agent mode: `{mode}` · prompt_version: `{prompt_version or 'unknown'}` · "
         "database: PostgreSQL (real, dedicated eval workspace)_"
     )
     lines.append("")
@@ -886,7 +902,7 @@ def write_report(results: list[dict[str, Any]], mode: str, prompt_version: str |
     lines.append("## Notes and limits")
     lines.append("")
     lines.append("- Scenarios are deterministic and repeatable: every run creates a new workspace, seeds fixed dates")
-    lines.append("  relative to the run date, and deletes the workspace at the end.")
+    lines.append("  relative to the eval date (the cassette recording date in replay, otherwise today), and deletes the workspace at the end.")
     lines.append("- The checks measure the deterministic parts (tools, data, workflow, guardrails) strictly. The")
     lines.append("  response quality score is a heuristic, not a human rating.")
     lines.append(f"- `approval_workflow_correctness` covers {len(approval_rows)} action and safety scenarios: create/update")
@@ -967,6 +983,7 @@ def _eval_client(llm_mode: bool, cassette_mode: str, base_url: str | None) -> It
             "LOG_LEVEL": "WARNING",
             "EVAL_CASSETTE_MODE": cassette_mode,
             "EVAL_CASSETTE_DIR": str(CASSETTE_DIR),
+            "EVAL_TODAY": TODAY.isoformat(),
         }
     )
     if cassette_mode == "replay":
@@ -1061,8 +1078,9 @@ def write_llm_report(results: list[dict[str, Any]], meta: dict[str, Any]) -> dic
     recorded_note = f" · recorded with prompt_version: {', '.join(recorded)}" if recorded and prompts.PROMPT_VERSION not in recorded else ""
     missing_streams = int(meta.get("stream_calls_without_usage") or 0)
     usage_label = " (partial)" if missing_streams else ""
+    clock_note = f" · eval clock: `{TODAY.isoformat()}`" if TODAY != date.today() else ""
     lines.append(
-        f"_Last run: {TODAY.isoformat()} · agent mode: `llm` · model: `{meta.get('model')}` · "
+        f"_Last run: {date.today().isoformat()}{clock_note} · agent mode: `llm` · model: `{meta.get('model')}` · "
         f"prompt_version: `{meta.get('prompt_version')}`{recorded_note} · cassette mode: `{meta.get('cassette_mode')}` · "
         "database: PostgreSQL (real, dedicated eval workspace)_"
     )
@@ -1142,9 +1160,9 @@ def write_llm_report(results: list[dict[str, Any]], meta: dict[str, Any]) -> dic
     lines.append("- Recorded responses are served in call order from the cassettes. The replay run never contacts Gemini:")
     lines.append("  it starts the API with `GEMINI_API_KEY` empty, so any accidental model call would fail instead of")
     lines.append("  passing silently.")
-    lines.append("- Cassette replay is date-sensitive: seeded dates are relative to the run date, so recorded prose")
-    lines.append("  that cites the recording date's deadlines can fail grounding when replay runs on a later UTC date.")
-    lines.append("  Scenario checks use the seeded data; the recorded 27 cassettes were made on 2026-12-27.")
+    lines.append("- Cassette replay pins the eval clock and seed dates to the cassette recording date (`recorded_on`,")
+    lines.append("  or inferred from `today` in the recorded requests), so grounding does not change after the UTC date")
+    lines.append("  changes. Normal app runs do not pin the clock.")
     lines.append(f"- `prompt_version` is `{prompts.PROMPT_VERSION}` (constant in `app/agents/prompts.py`, stored on")
     lines.append("  `agent_runs.prompt_version` and shown above). Compare this value between reports to attribute a")
     lines.append("  metric change to a prompt edit or to a model change (also recorded inside each cassette).")
@@ -1186,6 +1204,7 @@ def main(argv: list[str] | None = None) -> int:
 
     llm_mode = bool(args.llm or args.record or args.base_url or os.environ.get("EVAL_LLM_MODE") == "llm")
     cassette_mode = "record" if args.record else ("replay" if llm_mode else "off")
+    _pin_eval_date(cassette_mode)
     scenarios = list(SCENARIOS)
     if args.only:
         wanted = {part.strip() for part in args.only.split(",") if part.strip()}

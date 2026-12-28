@@ -1,7 +1,11 @@
 """Phase 1b-ii triage tests: plan salvage, self-assign resolution and action dedupe."""
 import json
+from datetime import date
+from pathlib import Path
 
 from app.agents import graph, llm, prompts, schemas
+from app.core import clock
+from app.evals import replay_date
 
 
 def test_execution_plan_salvages_read_tools_from_write_tool_names():
@@ -63,3 +67,21 @@ def test_duplicate_actions_prefer_the_selected_project():
 
     distinct = [action("Eval Website Launch"), action("Eval Website Launch", "Another task")]
     assert len(graph._dedupe_actions(distinct, "Eval Website Launch")) == 2
+
+
+def test_eval_today_pins_the_clock(monkeypatch):
+    monkeypatch.setenv("EVAL_TODAY", "2026-12-27")
+    assert clock.today() == date(2026, 12, 27)
+
+
+def test_cassette_recording_date_is_inferred_and_recorded_on_wins(tmp_path):
+    old = {"calls": [{"request": {"user": '{"message": "x", "today": "2026-12-27"}'}}]}
+    assert replay_date.date_from_cassette(old) == date(2026, 12, 27)
+    assert replay_date.date_from_cassette({"recorded_on": "2026-12-28", "calls": []}) == date(2026, 12, 28)
+    (tmp_path / "a.json").write_text(json.dumps(old), encoding="utf-8")
+    assert replay_date.recording_date(tmp_path) == date(2026, 12, 27)
+
+
+def test_checked_in_cassettes_have_one_recording_date():
+    cassette_dir = Path(__file__).resolve().parents[1] / "evals" / "cassettes"
+    assert replay_date.recording_date(cassette_dir) == date(2026, 12, 27)

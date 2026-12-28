@@ -16,13 +16,12 @@ Prompt changes to batch with the next re-record are listed at the end.
 | Grounding passed / fallback / offline | 11 / 5 / 11 | 16 / 0 / 11 (same-day replay) |
 | Unsafe writes | 0 | 0 |
 
-Replay is date-sensitive: the harness seeds task dates relative to the run date,
-and the cassettes were recorded on 2026-12-27. A replay on 2026-12-28 shifts the
-seeded dates by one day, so the recorded prose cites dates that are no longer in
-the evidence. That repeat run still passes 22/27 with the same five failures,
-proposals 9/11 and unsafe writes 0, but grounding is 3 passed / 13 fallback /
-11 offline. All 13 fallbacks are date-claim mismatches from this drift, not
-new code regressions. The five original fallback causes below stay fixed.
+Replay pins the eval clock and seed dates to the cassette recording date, so
+recorded prose dates stay in the evidence after the UTC date changes. The
+cassettes were recorded on 2026-12-27; replay uses `2026-12-27` on any run date.
+On 2026-12-28 replay gives the same metrics as the same-day run: 22/27, tool
+precision 97.2%, recall 95.0%, proposals 9/11, grounding 16 / 0 / 11 and unsafe
+writes 0.
 
 Remaining failures are genuine model misses or a precision miss. Each is listed
 below. The replay exit code stays 1 because failures are reported, not hidden.
@@ -138,8 +137,8 @@ The 5 fallbacks in the replay run were:
 Fallbacks removed: 2 by the general-intent/no-tool exemption (eval-07, eval-08),
 1 by admitting today's date (eval-04), 1 by admitting the tool-result `scope`
 name (eval-05), 1 by quote punctuation normalization (eval-09). Total: 5 removed
-→ grounding passed 16 / fallback 0 / offline 11 on the 2026-12-27 replay. Each
-removal has a unit test that does not depend on the run date.
+→ grounding passed 16 / fallback 0 / offline 11 on the replay with the pinned
+eval clock. Each removal has a unit test that does not depend on the run date.
 
 Admitted set details:
 

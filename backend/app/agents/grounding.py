@@ -19,6 +19,7 @@ import re
 from typing import Any
 
 from app.agents import responder
+from app.core import clock
 from app.core.config import settings
 
 GROUNDING_PASSED = "passed"
@@ -245,7 +246,7 @@ def allowed_sets(corpus: dict[str, Any]) -> AllowedSets:
     """
     allowed = AllowedSets()
     _walk_evidence(corpus, allowed)
-    today = date.today()
+    today = clock.today()
     allowed.dates.add(today.isoformat())
     allowed.month_days.add((today.month, today.day))
     _add_number(allowed.numbers, settings.proposal_ttl_hours)

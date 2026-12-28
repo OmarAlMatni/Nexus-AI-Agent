@@ -1,5 +1,5 @@
 """Read-only agent tools. Every tool is workspace-scoped and returns structured data."""
-from datetime import date, timedelta
+from datetime import timedelta
 from typing import Any, Literal
 import uuid
 
@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select
 
 from app.agents.tools.registry import ToolContext, ToolError, resolve_project_id
+from app.core import clock
 from app.models import AgentMemory, Project, Task, TaskDependency, User, WorkspaceMember
 from app.services.risk import compute_deterministic_assessment, deterministic_summary, load_project_tasks
 
@@ -30,7 +31,7 @@ def _project(ctx: ToolContext, project_id: uuid.UUID | None, required: bool = Tr
 
 
 def _task_dict(t: Task, project: Project | None = None) -> dict[str, Any]:
-    today = date.today()
+    today = clock.today()
     return {
         "id": str(t.id),
         "title": t.title,
@@ -73,7 +74,7 @@ def get_project_status(ctx: ToolContext, args: ProjectStatusArgs):
     tasks = load_project_tasks(ctx.db, ctx.workspace_id, project.id)
     assessment = compute_deterministic_assessment(project, tasks)
     m = assessment["metrics"]
-    today = date.today()
+    today = clock.today()
     data = {
         "project": {
             "id": str(project.id),
@@ -135,7 +136,7 @@ def get_overdue_tasks(ctx: ToolContext, args: OverdueTasksArgs):
     pid = resolve_project_id(ctx, args.project_id)
     if pid is not None:
         _project(ctx, pid)
-    today = date.today()
+    today = clock.today()
     rows = _tasks_with_relations(ctx, project_id=pid)
     items = [
         _task_dict(task, proj)
@@ -197,7 +198,7 @@ def get_team_workload(ctx: ToolContext, args: TeamWorkloadArgs):
         .where(WorkspaceMember.workspace_id == ctx.workspace_id)
         .order_by(User.full_name.asc())
     ).all()
-    today = date.today()
+    today = clock.today()
     stmt = select(Task).where(Task.workspace_id == ctx.workspace_id)
     if project is not None:
         stmt = stmt.where(Task.project_id == project.id)
@@ -266,7 +267,7 @@ def get_upcoming_deadlines(ctx: ToolContext, args: UpcomingDeadlinesArgs):
     pid = resolve_project_id(ctx, args.project_id)
     if pid is not None:
         _project(ctx, pid)
-    today = date.today()
+    today = clock.today()
     horizon = today + timedelta(days=args.days)
     rows = _tasks_with_relations(ctx, project_id=pid)
     items = []
@@ -302,7 +303,7 @@ def suggest_priorities(ctx: ToolContext, args: SuggestPrioritiesArgs):
     project = _project(ctx, args.project_id)
     assert project is not None
     rows = _tasks_with_relations(ctx, project_id=project.id)
-    today = date.today()
+    today = clock.today()
     # how many tasks each task blocks (unfinished dependents)
     dependents: dict[str, int] = {}
     all_rows = _tasks_with_relations(ctx, project_id=project.id)
@@ -373,7 +374,7 @@ def generate_project_report(ctx: ToolContext, args: ReportArgs):
     assert project is not None
     tasks = load_project_tasks(ctx.db, ctx.workspace_id, project.id)
     assessment = compute_deterministic_assessment(project, tasks)
-    today = date.today()
+    today = clock.today()
     by_status: dict[str, int] = {}
     by_priority: dict[str, int] = {}
     for t in tasks:

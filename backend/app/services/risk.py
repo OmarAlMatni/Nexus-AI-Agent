@@ -11,6 +11,7 @@ import uuid
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core import clock
 from app.models import Project, Task, TaskDependency
 
 SEVERITY_WEIGHT = {"critical": 30, "high": 20, "medium": 10, "low": 5}
@@ -70,7 +71,7 @@ def compute_deterministic_assessment(
     today: date | None = None,
 ) -> dict[str, Any]:
     """Pure function: project + tasks -> metrics, findings, risk level, score."""
-    today = today or _utcnow().date()
+    today = today or clock.today()
     now = _utcnow()
     metrics = Metrics()
 

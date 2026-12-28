@@ -5,7 +5,7 @@ START -> classify_intent -> retrieve_context -> plan_execution -> execute_tools
       -> [has proposals?] human_approval (interrupt) -> [approved?] execute_actions
       -> final_response -> END
 """
-from datetime import date, datetime, timezone
+from datetime import date
 import json
 import logging
 import re
@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.agents import grounding, llm, offline, prompts, responder, schemas
 from app.agents.state import AgentState
+from app.core import clock
 from app.agents.tools import CreateTaskArgs, UpdateTaskArgs, READ_TOOL_SPECS, ToolContext, ToolError, get_tool_descriptions, run_read_tool
 from app.agents.tools import writes
 from app.core.errors import AppError
@@ -154,7 +155,7 @@ def retrieve_context(state: AgentState) -> dict[str, Any]:
             ),
             "members": [{"id": str(u.id), "name": u.full_name, "email": u.email} for u in members],
             "me": me_name,
-            "today": datetime.now(timezone.utc).date().isoformat(),
+            "today": clock.today().isoformat(),
         }
         return {
             "context": context,
@@ -332,7 +333,7 @@ def _resolve_due(value: str | None) -> date | None:
     try:
         return date.fromisoformat(value)
     except ValueError:
-        parsed = offline.parse_due_date(value, datetime.now(timezone.utc).date())
+        parsed = offline.parse_due_date(value, clock.today())
         if parsed:
             return date.fromisoformat(parsed)
     raise ValueError(f"unreadable due date “{value}”. Use YYYY-MM-DD.")
@@ -388,7 +389,7 @@ def _extract_action_items(state: AgentState, db: Session) -> tuple[list[schemas.
     context["tasks"] = tasks
     mode = state.get("mode", "offline")
     warnings = list(state.get("warnings", []))
-    today = datetime.now(timezone.utc).date()
+    today = clock.today()
 
     if llm.llm_enabled() and mode == "llm":
         try:
@@ -598,7 +599,7 @@ def _llm_final_prompt(state: AgentState) -> str:
     payload = {
         "user_request": state["user_message"],
         "intent": state.get("intent"),
-        "today": datetime.now(timezone.utc).date().isoformat(),
+        "today": clock.today().isoformat(),
         "context": {k: v for k, v in (state.get("context") or {}).items()},
         "tool_results": [{"tool": r["tool"], "ok": r["ok"], "data": r.get("data"), "error": r.get("error")} for r in state.get("tool_results", [])],
         "validation": state.get("validation", {}),
