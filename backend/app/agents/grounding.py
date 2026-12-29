@@ -211,9 +211,45 @@ def _collect_dates(text: str, allowed: AllowedSets) -> None:
             allowed.month_days.add(span.month_day)
 
 
+_CODE_TEXT_FINDING_FIELDS = ("title", "recommended_next_step")
+_FINDINGS_KEYS = {"findings", "risk_findings"}
+
+
+def _collect_code_text_numbers(text: str, allowed: AllowedSets) -> None:
+    """Add numbers from code-generated text. Date-like tokens are masked first."""
+    masked = _ISO_DATE_RE.sub(" ", text)
+    for match in _NUMBER_RE.finditer(masked):
+        _add_number(allowed.numbers, match.group(0).replace(",", ""))
+
+
+def _collect_finding_numbers(entry: Any, allowed: AllowedSets) -> None:
+    """Add numbers from a findings[] entry's code-generated text fields."""
+    if not isinstance(entry, dict):
+        return
+    for key in _CODE_TEXT_FINDING_FIELDS:
+        value = entry.get(key)
+        if isinstance(value, str):
+            _collect_code_text_numbers(value, allowed)
+    evidence = entry.get("evidence")
+    if isinstance(evidence, str):
+        _collect_code_text_numbers(evidence, allowed)
+    elif isinstance(evidence, list):
+        for item in evidence:
+            if isinstance(item, str):
+                _collect_code_text_numbers(item, allowed)
+
+
 def _walk_evidence(node: Any, allowed: AllowedSets) -> None:
     if isinstance(node, dict):
         for key, value in node.items():
+            # Location-based allowlist: only code-generated finding fields and the
+            # deterministic_summary field contribute numbers from strings. A bare
+            # "title" key is not enough (task and deadline titles are user-written).
+            if key in _FINDINGS_KEYS and isinstance(value, list):
+                for entry in value:
+                    _collect_finding_numbers(entry, allowed)
+            elif key == "deterministic_summary" and isinstance(value, str):
+                _collect_code_text_numbers(value, allowed)
             if isinstance(value, str) and str(key).lower() in _NAME_KEYS:
                 _add_name(allowed.names, value)
             _walk_evidence(value, allowed)
@@ -237,8 +273,11 @@ def allowed_sets(corpus: dict[str, Any]) -> AllowedSets:
     """Build the allowed numbers, dates and names/titles from a serialized corpus.
 
     Numbers are built structurally: numeric leaf values in the evidence, list lengths
-    and admitted system constants. Strings never contribute numbers, so digits inside
-    ids, UUIDs and timestamps cannot ground a claim.
+    and admitted system constants. Code-generated text contributes numbers only by
+    location: findings[] entries (title, evidence[], recommended_next_step) and the
+    deterministic_summary field, with date-like tokens masked first. All other
+    strings never contribute numbers, so digits inside ids, UUIDs, timestamps,
+    user-written titles and the AI risk summary cannot ground a claim.
 
     System constants are also admitted: today's date, the proposal TTL and the default
     7-day deadline window when a deadline-using tool ran (tool request arguments are

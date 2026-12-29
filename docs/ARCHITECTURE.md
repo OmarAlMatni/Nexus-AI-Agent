@@ -280,9 +280,27 @@ fallbacks for dates, so the corpus is a plain data tree.
 
 **Allowed sets.** The validator derives these sets from the corpus:
 
-* **Numbers:** every number in the corpus (numeric fields and numbers inside strings),
-  plus the length of every list in the corpus, plus system constants
-  (`PROPOSAL_TTL_HOURS`). Date parts are handled as dates, not as standalone numbers.
+* **Numbers:** numeric leaf values in the corpus, the length of every list in the
+  corpus, plus system constants (`PROPOSAL_TTL_HOURS`, today's date and the default
+  7-day deadline window when a deadline tool ran). Numeric comparison keeps int/float
+  equivalence (48 == 48.0). Dates are handled as dates, not as standalone numbers.
+* **Provenance categories for text.** Evidence strings are classified by who wrote
+  them. Only code-written text can contribute numbers from strings:
+  1. **Code-written:** deterministic text produced by the rules engine. Numbers are
+     admitted only by location: inside any `findings[]` entry (`title`, `evidence[]`,
+     `recommended_next_step`) or in the `deterministic_summary` field. Date-like
+     tokens (`YYYY-MM-DD`) are stripped before numbers are extracted, so date digits
+     cannot ground a count.
+  2. **User-written:** task and project titles, descriptions, comments and names.
+     They never contribute numbers. Matching is by structure, not by bare key name:
+     `title` under `tasks` or `upcoming_deadlines` is user-written and is rejected,
+     even though `title` inside a finding is code-written.
+  3. **Identifiers and timestamps:** UUIDs, ids, `*_at` fields and date strings never
+     contribute numbers, so their digits cannot accidentally ground a claim.
+  4. **AI-generated:** the AI risk summary (`risk_assessment.summary`,
+     `ai_generated=true`) never contributes numbers. Grounding against it would let
+     the model check its own homework.
+  Everything else stays default-deny.
 * **Names and titles:** member names, project names and task titles found in the
   corpus (`name`, `title`, `assignee`, `project_name` and related fields, plus quoted
   titles inside finding evidence).

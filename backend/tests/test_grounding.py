@@ -156,8 +156,8 @@ def test_corpus_includes_risk_findings_and_proposal_payloads():
     assert corpus["risk_findings"][0]["title"] == "2 overdue tasks"
     assert corpus["proposal_payloads"][0]["proposed_values"]["title"] == "New launch task"
     allowed = grounding.allowed_sets(corpus)
-    # Numbers inside strings are not numeric leaves, so "48 hours" in prose text stays ungrounded.
-    assert Decimal("48") not in allowed.numbers
+    # "48 hours" is code-generated text inside a finding's recommended_next_step.
+    assert Decimal("48") in allowed.numbers
     assert "2027-01-05" in allowed.dates
     assert "new launch task" in allowed.names
     assert "website redesign" in allowed.names
@@ -482,3 +482,152 @@ def test_numeric_leaf_value_grounds_its_claim():
     status, text = grounding.ground_llm_response(prose, state)
     assert status == "passed"
     assert text == prose
+
+
+# ------------------------------------------------------------------ (h) Phase 1b-v provenance allowlist
+def _status_data(tasks: list[dict] | None = None) -> dict:
+    return {
+        "project": {"name": "Website Redesign", "status": "active"},
+        "metrics": {
+            "total_tasks": 0,
+            "completed_tasks": 0,
+            "completion_percentage": 0.0,
+            "overdue_tasks": 0,
+            "blocked_tasks": 0,
+            "in_progress_tasks": 0,
+            "unassigned_open_tasks": 0,
+        },
+        "risk_level": "low",
+        "risk_score": 0.0,
+        "findings": [],
+        "tasks": tasks or [],
+    }
+
+
+def _finding_state(finding: dict, tool_data: dict | None = None) -> dict:
+    data = tool_data if tool_data is not None else _status_data()
+    return {
+        "intent": "information",
+        "mode": "llm",
+        "user_message": "Check project risk.",
+        "context": {},
+        "validation": {},
+        "risk_assessment": None,
+        "risk_findings": [finding],
+        "proposed_actions": [],
+        "proposal_errors": [],
+        "history": [],
+        "memory": [],
+        "warnings": [],
+        "events": [],
+        "tool_results": [
+            {"tool": "get_project_status", "arguments": {}, "ok": True, "error": None, "summary": "status", "data": data}
+        ],
+    }
+
+
+def test_finding_recommended_next_step_48_hours_grounds_prose():
+    state = _finding_state(
+        {
+            "category": "critical_tasks_incomplete",
+            "severity": "high",
+            "title": "1 critical task not completed",
+            "evidence": ["“QA navigation” (todo)"],
+            "recommended_next_step": "Give critical tasks a named owner and a date in the next 48 hours.",
+            "affected_task_ids": [],
+        }
+    )
+    prose = "Give the critical task a date in the next 48 hours."
+    assert grounding.validate_prose(prose, state) == []
+    status, text = grounding.ground_llm_response(prose, state)
+    assert status == "passed"
+    assert text == prose
+
+
+def test_report_deterministic_summary_100_grounds_prose():
+    state = evidence_state()
+    state["tool_results"] = [
+        {
+            "tool": "generate_project_report",
+            "arguments": {},
+            "ok": True,
+            "error": None,
+            "summary": "report",
+            "data": {
+                "project": {"name": "Eval Website Launch"},
+                "risk_level": "high",
+                "risk_score": 80.0,
+                "findings": [],
+                "upcoming_deadlines": [],
+                "deterministic_summary": "Eval Website Launch is at high risk (score 80/100) with 10.0% of tasks done (1/10).",
+            },
+        }
+    ]
+    prose = "The risk score is on a 100-point scale."
+    assert grounding.validate_prose(prose, state) == []
+    status, text = grounding.ground_llm_response(prose, state)
+    assert status == "passed"
+    assert text == prose
+
+
+def test_user_written_task_title_404_does_not_ground_prose():
+    state = _finding_state(
+        {
+            "category": "overdue_tasks",
+            "severity": "medium",
+            "title": "1 overdue task",
+            "evidence": ["“Fix checkout on mobile” was due 2026-12-25 (3 days ago)"],
+            "recommended_next_step": "Re-plan the overdue item.",
+            "affected_task_ids": [],
+        },
+        tool_data=_status_data(tasks=[{"title": "Fix 404 error", "status": "todo"}]),
+    )
+    allowed = grounding.allowed_sets(grounding.build_evidence_corpus(state))
+    assert Decimal("404") not in allowed.numbers
+    prose = "There are 404 open tasks."
+    assert grounding.validate_prose(prose, state)
+    status, _, violations = grounding.ground_llm_response_detailed(prose, state)
+    assert status == "fallback"
+    assert any("number 404" in violation for violation in violations)
+
+
+def test_ai_risk_summary_number_does_not_ground_prose():
+    state = _finding_state(
+        {
+            "category": "overdue_tasks",
+            "severity": "medium",
+            "title": "1 overdue task",
+            "evidence": ["“Fix checkout on mobile” was due 2026-12-25 (3 days ago)"],
+            "recommended_next_step": "Re-plan the overdue item.",
+            "affected_task_ids": [],
+        }
+    )
+    state["risk_assessment"] = {
+        "summary": "The model says the risk score is 404 and falling.",
+        "source": "ai",
+        "ai_generated": True,
+        "findings": [],
+    }
+    allowed = grounding.allowed_sets(grounding.build_evidence_corpus(state))
+    assert Decimal("404") not in allowed.numbers
+    status, _ = grounding.ground_llm_response("The risk score is 404.", state)
+    assert status == "fallback"
+
+
+def test_finding_evidence_masks_iso_dates_but_keeps_day_counts():
+    state = _finding_state(
+        {
+            "category": "overdue_tasks",
+            "severity": "medium",
+            "title": "1 overdue task",
+            "evidence": ["“Fix checkout on mobile” was due 2026-12-25 (3 days ago)"],
+            "recommended_next_step": "Re-plan the overdue item.",
+            "affected_task_ids": [],
+        }
+    )
+    allowed = grounding.allowed_sets(grounding.build_evidence_corpus(state))
+    assert Decimal("3") in allowed.numbers
+    assert Decimal("25") not in allowed.numbers
+    assert grounding.validate_prose("It was due 3 days ago.", state) == []
+    status, _ = grounding.ground_llm_response("There are 25 tasks.", state)
+    assert status == "fallback"

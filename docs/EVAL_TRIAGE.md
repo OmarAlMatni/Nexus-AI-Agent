@@ -1,3 +1,70 @@
+# Eval triage — Phase 1b-v (grounding provenance allowlist)
+
+Phase 1b-v is a code-only change. No prompt text changed, `PROMPT_VERSION`
+stays `2026-12-28.1`, no tool description changed and the approval path is
+unchanged. No cassette was re-recorded.
+
+## Classification of the Phase 1b-iv fallbacks
+
+The three fallbacks reported in Phase 1b-iv are **checker-too-strict**, not
+model errors. In each case the model quoted a number verbatim from
+code-generated text:
+
+| Scenario | Violation | Source in evidence (code-generated) |
+| --- | --- | --- |
+| eval-13 | `number 48 is not in the evidence` | `findings[].recommended_next_step`: "...a date in the next 48 hours." |
+| eval-14 | `number 100 is not in the evidence` | `deterministic_summary`: "score 80/100" |
+| eval-15 | `number 100 is not in the evidence` | `deterministic_summary`: "score 20/100" |
+| eval-15 | `number 48 is not in the evidence` | `findings[].recommended_next_step`: "...in the next 48 hours." |
+
+These strings are written by the rules engine, not by the user or the model.
+The validator rejected them because Phase 1b-iv removed all numbers from
+strings (to stop UUID/timestamp digits grounding claims). That fix was correct
+for identifiers and user text, but too strict for code-written evidence.
+
+## Fix: location-based provenance allowlist
+
+`app/agents/grounding.py` now admits numbers extracted from code-generated
+evidence text, matched by location only:
+
+* inside any `findings[]` entry: `title`, `evidence[]`, `recommended_next_step`;
+* the `deterministic_summary` field (report/risk payload).
+
+Matching is structural, never by bare key name. For example `title` under
+`tasks` or `upcoming_deadlines` is user-written and adds no numbers. ISO dates
+(`YYYY-MM-DD`) are masked before extraction, so date digits cannot ground a
+count. Everything else stays default-deny: user-written text, identifiers and
+timestamps (UUIDs, ids, `*_at`), and the AI risk summary
+(`risk_assessment.summary`, `ai_generated=true`) never contribute numbers.
+Numeric comparison keeps int/float equivalence (48 == 48.0).
+
+Tests added in `tests/test_grounding.py`: (a) finding recommended_next_step
+"48 hours" grounds prose "48"; (b) deterministic_summary "80/100" grounds prose
+"100"; (c) user task title "Fix 404 error" does not ground prose "404" and
+records a violation; (d) UUID-only digits still fall back (regression test kept
+green); (e) AI risk summary number still falls back; (f) finding evidence date
+`2026-12-25 (3 days ago)` grounds "3" but not "25 tasks".
+
+## Results (replay, reported as-is, no re-rolling)
+
+| Metric | Before (1b-iv) | After (1b-v) |
+| --- | --- | --- |
+| Scenarios passed | 27 / 27 | 27 / 27 |
+| Intent accuracy | 100.0% | 100.0% |
+| Tool-selection precision / recall / pass | 100.0% / 100.0% / 100.0% | 100.0% / 100.0% / 100.0% |
+| Proposals correct | 11 / 11 | 11 / 11 |
+| Grounding passed / fallback / offline | 13 / 3 / 11 | 16 / 0 / 11 |
+| Grounding violations recorded | 4 | 0 |
+| Unsafe writes | 0 | 0 |
+| Offline eval | 27 / 27 | 27 / 27 |
+| Full pytest suite | 125 passed | 130 passed |
+
+The eval-13, eval-14 and eval-15 fallbacks are gone because the numbers they
+quoted are now admitted from code-generated evidence. No fallback remains, and
+no cassette was re-recorded.
+
+---
+
 # Eval triage — Phase 1b-iv (grounding validator honesty fix)
 
 Phase 1b-iv is a code-only change. No prompt text changed, `PROMPT_VERSION`
