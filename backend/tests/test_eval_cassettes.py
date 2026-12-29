@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 
 from app.agents import llm, prompts, schemas
+from app.core import clock
 from tests.conftest import done_event, read_sse
 
 
@@ -195,7 +196,7 @@ def test_record_mode_writes_calls_in_order_with_usage(client, demo, monkeypatch,
     document = json.loads((tmp_path / "record-info.json").read_text(encoding="utf-8"))
     assert document["scenario"] == "record-info"
     assert document["prompt_version"] == prompts.PROMPT_VERSION
-    assert document["recorded_on"]
+    assert document["recorded_on"] == clock.today().isoformat()
     calls = document["calls"]
     assert [c["index"] for c in calls] == [0, 1, 2]
     assert [(c["kind"], c.get("schema")) for c in calls] == [

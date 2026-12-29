@@ -178,7 +178,7 @@ def plan_execution(state: AgentState) -> dict[str, Any]:
     reason = "Rule-based tool selection."
     if llm.llm_enabled() and mode == "llm":
         try:
-            system = prompts.PLAN_SYSTEM.format(tools=json.dumps(get_tool_descriptions(), indent=1))
+            system = prompts.PLAN_SYSTEM.format(tools=json.dumps(get_tool_descriptions(list(READ_TOOL_SPECS)), indent=1))
             payload = json.dumps(
                 {
                     "message": state["user_message"],
@@ -399,6 +399,7 @@ def _extract_action_items(state: AgentState, db: Session) -> tuple[list[schemas.
                     "message": state["user_message"],
                     "projects": context.get("projects", []),
                     "selected_project": context.get("project"),
+                    "me": context.get("me"),
                     "members": context.get("members", []),
                     "tasks": tasks,
                     "recent_history": state.get("history", [])[-4:],

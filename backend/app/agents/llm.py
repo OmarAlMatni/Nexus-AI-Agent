@@ -23,13 +23,13 @@ import logging
 import os
 import threading
 from collections.abc import Iterator
-from datetime import date
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, TypeVar
 
 from pydantic import BaseModel
 
+from app.core import clock
 from app.core.config import settings
 
 logger = logging.getLogger("nexus.llm")
@@ -176,7 +176,7 @@ def _record_call(kind: str, schema_name: str | None, system: str, user: str, res
             "scenario": scenario,
             "prompt_version": _prompt_version(),
             "model": settings.gemini_model,
-            "recorded_on": date.today().isoformat(),
+            "recorded_on": clock.today().isoformat(),
             "calls": _state.recorded,
         }
         path.write_text(json.dumps(document, indent=2, ensure_ascii=False, default=str) + "\n", encoding="utf-8")

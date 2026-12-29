@@ -85,10 +85,17 @@ from app.main import app  # noqa: E402
 from app.models import User, Workspace, WorkspaceMember  # noqa: E402
 
 def _pin_eval_date(cassette_mode: str) -> date:
-    """Set TODAY; replay pins EVAL_TODAY and seed dates to the cassette recording date."""
+    """Set TODAY. Replay uses the cassette recording date; record uses one EVAL_TODAY date for the batch."""
     global TODAY
     if cassette_mode == "replay":
         TODAY = replay_date.recording_date(CASSETTE_DIR) or date.today()
+        os.environ["EVAL_TODAY"] = TODAY.isoformat()
+    elif cassette_mode == "record":
+        raw = (os.environ.get("EVAL_TODAY") or "").strip()
+        try:
+            TODAY = date.fromisoformat(raw)
+        except ValueError:
+            TODAY = date.today()
         os.environ["EVAL_TODAY"] = TODAY.isoformat()
     else:
         TODAY = date.today()
@@ -1160,9 +1167,11 @@ def write_llm_report(results: list[dict[str, Any]], meta: dict[str, Any]) -> dic
     lines.append("- Recorded responses are served in call order from the cassettes. The replay run never contacts Gemini:")
     lines.append("  it starts the API with `GEMINI_API_KEY` empty, so any accidental model call would fail instead of")
     lines.append("  passing silently.")
-    lines.append("- Cassette replay pins the eval clock and seed dates to the cassette recording date (`recorded_on`,")
-    lines.append("  or inferred from `today` in the recorded requests), so grounding does not change after the UTC date")
-    lines.append("  changes. Normal app runs do not pin the clock.")
+    lines.append("- Cassette recording pins one `EVAL_TODAY` date for the whole batch and stores `recorded_on` in every")
+    lines.append("  cassette. Replay pins the eval clock and seed dates to that recording date, so grounding does not")
+    lines.append("  change after the UTC date changes. Normal app runs do not pin the clock.")
+    lines.append("- This LLM baseline is a NEW model sample recorded with the current prompts. Deltas against the")
+    lines.append("  previous baseline are not a controlled comparison: both the prompt text and the model sample changed.")
     lines.append(f"- `prompt_version` is `{prompts.PROMPT_VERSION}` (constant in `app/agents/prompts.py`, stored on")
     lines.append("  `agent_runs.prompt_version` and shown above). Compare this value between reports to attribute a")
     lines.append("  metric change to a prompt edit or to a model change (also recorded inside each cassette).")

@@ -3,7 +3,7 @@ import json
 from datetime import date
 from pathlib import Path
 
-from app.agents import graph, llm, prompts, schemas
+from app.agents import graph, llm, prompts, schemas, tools
 from app.core import clock
 from app.evals import replay_date
 
@@ -84,4 +84,14 @@ def test_cassette_recording_date_is_inferred_and_recorded_on_wins(tmp_path):
 
 def test_checked_in_cassettes_have_one_recording_date():
     cassette_dir = Path(__file__).resolve().parents[1] / "evals" / "cassettes"
-    assert replay_date.recording_date(cassette_dir) == date(2026, 12, 27)
+    documents = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(cassette_dir.glob("eval-*.json"))]
+    assert len(documents) == 27
+    dates = {document.get("recorded_on") for document in documents}
+    assert None not in dates and len(dates) == 1
+    assert replay_date.recording_date(cassette_dir) == date.fromisoformat(next(iter(dates)))
+
+
+def test_planner_tool_menu_has_read_tools_only():
+    names = [entry["name"] for entry in tools.get_tool_descriptions(list(tools.READ_TOOL_SPECS))]
+    assert "create_task" not in names and "update_task" not in names
+    assert "get_project_tasks" in names
