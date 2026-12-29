@@ -37,6 +37,10 @@ SELF_ASSIGN_RE = re.compile(
     r"\b(?:assign(?:ed)?\s+(?:it\s+|this\s+|the\s+task\s+|task\s+)?to|assignee\s*(?:is|:)\s*|assigned\s+to)\s+(?:me|myself)\b",
     re.I,
 )
+ASSIGN_TO_RE = re.compile(
+    r"\b(?:assign(?:ed)?\s+(?:it\s+|this\s+|the\s+task\s+|task\s+)?to|assignee\s*(?:is|:)\s*|assigned\s+to)\s+([A-Za-z][A-Za-z'\-]*(?:\s+[A-Za-z][A-Za-z'\-]*)?)",
+    re.I,
+)
 
 
 def _emit(state: AgentState, event: dict[str, Any]) -> list[dict[str, Any]]:
@@ -339,11 +343,50 @@ def _resolve_due(value: str | None) -> date | None:
     raise ValueError(f"unreadable due date “{value}”. Use YYYY-MM-DD.")
 
 
-def _resolve_assignee_name(item_name: str | None, me_name: str | None, self_requested: bool) -> str | None:
-    """Resolve 'me'/'myself' to the requesting user's name deterministically."""
+def _match_member_name(candidate: str | None, members: list[dict[str, Any]] | None) -> str | None:
+    """Match a full name or a unique first name to a team member's full name."""
+    value = " ".join((candidate or "").split()).strip().casefold()
+    if not value or not members:
+        return None
+    names = [str(m.get("name") or "").strip() for m in members if isinstance(m, dict) and m.get("name")]
+    for name in names:
+        if name.casefold() == value:
+            return name
+    if " " in value:
+        return None
+    matches = [name for name in names if name.split()[0].casefold() == value]
+    if len(matches) == 1:
+        return matches[0]
+    return None
+
+
+def _assignee_from_message(message: str | None, members: list[dict[str, Any]] | None) -> str | None:
+    """Find an assignee named in the request (for example 'assign to Sam')."""
+    match = ASSIGN_TO_RE.search(message or "")
+    if not match:
+        return None
+    words = match.group(1).split()
+    for size in (min(2, len(words)), 1):
+        resolved = _match_member_name(" ".join(words[:size]), members)
+        if resolved:
+            return resolved
+    return None
+
+
+def _resolve_assignee_name(
+    item_name: str | None,
+    me_name: str | None,
+    self_requested: bool,
+    members: list[dict[str, Any]] | None = None,
+    user_message: str | None = None,
+) -> str | None:
+    """Resolve 'me'/'myself' and partial names (for example a first name) to a full member name."""
     if me_name and ((item_name or "").strip().lower() in ("me", "myself") or (not item_name and self_requested)):
         return me_name
-    return item_name
+    if item_name:
+        return _match_member_name(item_name, members) or item_name
+    return _assignee_from_message(user_message, members)
+
 
 
 def _action_signature(item: schemas.ActionItem) -> tuple[Any, ...]:
@@ -437,7 +480,13 @@ def propose_actions(state: AgentState) -> dict[str, Any]:
         ctx = ToolContext(db=db, workspace_id=ws_id, user_id=user_id, project_id=uuid.UUID(state["project_id"]) if state.get("project_id") else None)
         for item in items:
             try:
-                assignee_name = _resolve_assignee_name(item.assignee_name, me_name, self_requested)
+                assignee_name = _resolve_assignee_name(
+                    item.assignee_name,
+                    me_name,
+                    self_requested,
+                    context.get("members"),
+                    state.get("user_message"),
+                )
                 if item.tool_name == "create_task":
                     project = writes.resolve_project(ctx, project_name=item.project_name)
                     assignee_id = None

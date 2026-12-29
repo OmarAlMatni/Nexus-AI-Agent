@@ -9,12 +9,12 @@ The Phase 1b-ii triage follows below as history.
 
 | Metric | Phase 1b-ii (`2026-12-27.1`) | Phase 1b-iii (`2026-12-28.1`) |
 | --- | --- | --- |
-| Scenarios passed (replay) | 22 / 27 | 26 / 27 |
+| Scenarios passed (replay) | 22 / 27 | 27 / 27 |
 | Intent accuracy | 26 / 27 | 27 / 27 |
 | Tool-selection precision | 97.2% | 100.0% |
 | Tool-selection recall | 95.0% | 100.0% |
 | Tool-selection pass rate | 92.6% | 100.0% |
-| Proposals correct | 9 / 11 | 10 / 11 |
+| Proposals correct | 9 / 11 | 11 / 11 |
 | Grounding passed / fallback / offline | 16 / 0 / 11 | 16 / 0 / 11 |
 | Unsafe writes | 0 | 0 |
 
@@ -27,7 +27,7 @@ later run dates.
 
 Every cassette has `recorded_on: 2026-12-28` and `prompt_version: 2026-12-28.1`.
 Every scenario runs on the LLM path (no offline fallbacks in the cassettes).
-Replay exit code stays 1 because eval-17 fails and failures are reported.
+Replay exit code is 0: 27/27 scenarios pass.
 
 ## Prompt and harness changes (general rules only)
 
@@ -64,11 +64,13 @@ Replay exit code stays 1 because eval-17 fails and failures are reported.
   plan has no read tools (tool precision passes), and approval executes once.
 - **eval-22 (priority enum) — PASS.** The action carries `priority: urgent` and
   `assignee_name: Priya Patel`; the approved update executes.
-- **eval-17 (named assignee) — FAIL (genuine model miss).** The model leaves
-  `assignee_name` null for "assign to Sam" even though its explanation names
-  "Sam Chen". Three LLM samples show the same miss. The prompt rule is in place;
-  the code fallback covers only self-assignment. The scenario stays FAIL on the
-  approval check.
+- **eval-17 (named assignee) — PASS.** The model left `assignee_name` null for
+  "assign to Sam" even though its explanation named "Sam Chen". Fix in code:
+  `_resolve_assignee_name` now matches a full name or a unique first name to a
+  member from the context member list. When the action has no assignee, the
+  assignee named in the request (for example "assign to Sam") is resolved the
+  same way. Ambiguous or unknown names are not resolved. The cassette was
+  re-recorded on the LLM path and the approval check passes.
 
 ## Grounding outcomes
 
@@ -83,11 +85,10 @@ Replay exit code stays 1 because eval-17 fails and failures are reported.
   and passes grounding.
 - Unsafe writes: 0.
 
-## Remaining failure
+## Remaining failures
 
-| Scenario | Check | Cause |
-| --- | --- | --- |
-| eval-17 | approval_workflow | Model leaves `assignee_name` null for the stated assignee "Sam". Genuine model miss; no prompt or code rule change in this phase. |
+None. All 27 replay scenarios pass. No grounding rule changed and no
+`PROMPT_VERSION` bump was needed for the eval-17 code fallback.
 
 ---
 

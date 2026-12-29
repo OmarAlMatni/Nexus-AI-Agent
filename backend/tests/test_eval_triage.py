@@ -57,6 +57,22 @@ def test_me_and_myself_resolve_to_requesting_user():
     assert graph.SELF_ASSIGN_RE.search("Create a task and assign it to Sam.") is None
 
 
+def test_first_name_assignee_resolves_to_member_full_name():
+    members = [{"name": "Alex Rivera"}, {"name": "Sam Chen"}, {"name": "Priya Patel"}]
+    # The model returns only a first name.
+    assert graph._resolve_assignee_name("Sam", "Quinn Owner", False, members) == "Sam Chen"
+    # The model leaves the assignee empty, but the request names a first name.
+    assert graph._resolve_assignee_name(
+        None, "Quinn Owner", False, members, "Add a task to update the guide and assign to Sam."
+    ) == "Sam Chen"
+    # Full names and unknown or ambiguous names stay as given.
+    assert graph._resolve_assignee_name("Sam Chen", "Quinn Owner", False, members) == "Sam Chen"
+    assert graph._resolve_assignee_name("Nobody Here", "Quinn Owner", False, members) == "Nobody Here"
+    assert graph._resolve_assignee_name(None, "Quinn Owner", False, members, "Assign to Nobody Here.") is None
+    ambiguous = members + [{"name": "Sam Taylor"}]
+    assert graph._resolve_assignee_name("Sam", "Quinn Owner", False, ambiguous) == "Sam"
+
+
 def test_duplicate_actions_prefer_the_selected_project():
     def action(project: str, title: str = "Update the onboarding guide") -> schemas.ActionItem:
         return schemas.ActionItem(tool_name="create_task", project_name=project, title=title, explanation="x")
