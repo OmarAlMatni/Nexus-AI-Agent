@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 
 from app.agents.tools.registry import ToolContext, ToolError, resolve_project_id
 from app.core import clock
-from app.models import AgentMemory, Project, Task, TaskDependency, User, WorkspaceMember
+from app.models import TASK_STATUSES, AgentMemory, Project, Task, TaskDependency, User, WorkspaceMember
 from app.services.risk import compute_deterministic_assessment, deterministic_summary, load_project_tasks
 
 PRIORITY_WEIGHT = {"urgent": 40, "high": 25, "medium": 10, "low": 4}
@@ -121,7 +121,19 @@ def get_project_tasks(ctx: ToolContext, args: ProjectTasksArgs):
     by_status: dict[str, int] = {}
     for t in items:
         by_status[t["status"]] = by_status.get(t["status"], 0) + 1
-    data = {"project": {"id": str(project.id), "name": project.name}, "tasks": items, "counts_by_status": by_status, "total": len(items)}
+    # Deterministic per-status counts over the same rows returned above, with all
+    # statuses present (zero when empty). The model can cite these counts honestly.
+    status_counts: dict[str, int] = {status: 0 for status in TASK_STATUSES}
+    for t in items:
+        if t["status"] in status_counts:
+            status_counts[t["status"]] += 1
+    data = {
+        "project": {"id": str(project.id), "name": project.name},
+        "tasks": items,
+        "counts_by_status": by_status,
+        "status_counts": status_counts,
+        "total": len(items),
+    }
     summary = f"{len(items)} task(s) in {project.name}" + (f" ({args.status})" if args.status else "")
     return data, summary
 

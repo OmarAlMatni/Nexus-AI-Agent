@@ -156,7 +156,8 @@ def test_corpus_includes_risk_findings_and_proposal_payloads():
     assert corpus["risk_findings"][0]["title"] == "2 overdue tasks"
     assert corpus["proposal_payloads"][0]["proposed_values"]["title"] == "New launch task"
     allowed = grounding.allowed_sets(corpus)
-    assert Decimal("48") in allowed.numbers
+    # Numbers inside strings are not numeric leaves, so "48 hours" in prose text stays ungrounded.
+    assert Decimal("48") not in allowed.numbers
     assert "2027-01-05" in allowed.dates
     assert "new launch task" in allowed.names
     assert "website redesign" in allowed.names
@@ -192,6 +193,7 @@ def test_api_fallback_is_recorded_on_the_run(client, demo, fake_model):
     run = client.get(f"/api/ai/runs/{done['run_id']}", headers=h).json()
     assert run["mode"] == "llm"
     assert run["grounding"] == "fallback"
+    assert any("number 7" in violation for violation in run["grounding_violations"])
     assert run["final_response"] == done["text"]
 
 
@@ -386,3 +388,97 @@ def test_quote_trailing_punctuation_and_scope_name_match_evidence():
         }
     ]
     assert grounding.validate_prose("Workload for “Eval Website Launch” is balanced.", state) == []
+
+
+# ------------------------------------------------------------------ (g) Phase 1b-iv honest grounding
+def _project_tasks_state(status_counts: dict[str, int], total: int = 10, tasks: list[dict] | None = None) -> dict:
+    state = evidence_state()
+    if tasks is None:
+        tasks = [
+            {
+                "id": "6b2f0c1a-2d2e-4f6a-9b2c-1a2b3c4d5e6f",
+                "title": "Fix checkout on mobile",
+                "status": "todo",
+                "priority": "high",
+                "assignee": "Alex Rivera",
+                "due_date": None,
+                "is_overdue": False,
+                "is_critical": False,
+                "is_blocked": False,
+                "created_at": "2026-12-29T06:12:00Z",
+            }
+        ]
+    state["tool_results"] = [
+        {
+            "tool": "get_project_tasks",
+            "arguments": {},
+            "ok": True,
+            "error": None,
+            "summary": "task list",
+            "data": {
+                "project": {"id": "7f0c2f0e-1234-5678-9abc-def012345678", "name": "Website Redesign"},
+                "tasks": tasks,
+                "counts_by_status": {},
+                "status_counts": status_counts,
+                "total": total,
+            },
+        }
+    ]
+    return state
+
+
+def test_status_counts_prose_with_matching_counts_passes():
+    state = _project_tasks_state(
+        {"backlog": 0, "todo": 6, "in_progress": 2, "in_review": 1, "done": 1}
+    )
+    prose = "Todo: 6, In progress: 2."
+    assert grounding.validate_prose(prose, state) == []
+    status, text = grounding.finalize_llm_response(prose, state)
+    assert status == "passed"
+    assert text == prose
+
+
+def test_status_counts_prose_with_wrong_count_falls_back_and_records_violations():
+    state = _project_tasks_state(
+        {"backlog": 0, "todo": 6, "in_progress": 2, "in_review": 1, "done": 1}
+    )
+    state["mode"] = "llm"
+    llm.set_chat_model(FakeLLM("Todo: 5, In progress: 2."))
+    try:
+        result = graph_module.final_response(state)
+    finally:
+        llm.reset_chat_model()
+
+    assert result["grounding"] == "fallback"
+    assert any("number 5" in violation for violation in result["grounding_violations"])
+    assert "Todo: 5" not in result["final_response"]
+
+
+def test_digits_inside_uuid_and_timestamp_do_not_ground_a_number():
+    state = _project_tasks_state(
+        {"backlog": 0, "todo": 0, "in_progress": 0, "in_review": 0, "done": 0},
+        total=10,
+    )
+    allowed = grounding.allowed_sets(grounding.build_evidence_corpus(state))
+    # The UUID contains 6 and 2; the timestamp contains 2. None is a numeric field.
+    assert Decimal("6") not in allowed.numbers
+    assert Decimal("2") not in allowed.numbers
+    issues = grounding.validate_prose("There are 6 todo tasks.", state)
+    assert any("number 6" in issue for issue in issues)
+    status, _ = grounding.ground_llm_response("There are 6 todo tasks.", state)
+    assert status == "fallback"
+
+
+def test_numeric_leaf_value_grounds_its_claim():
+    state = _project_tasks_state(
+        {"backlog": 0, "todo": 0, "in_progress": 0, "in_review": 0, "done": 0},
+        total=10,
+        tasks=[],
+    )
+    allowed = grounding.allowed_sets(grounding.build_evidence_corpus(state))
+    assert Decimal("10") in allowed.numbers
+    prose = "There are 10 tasks."
+    assert grounding.validate_prose(prose, state) == []
+    status, text = grounding.ground_llm_response(prose, state)
+    assert status == "passed"
+    assert text == prose

@@ -668,9 +668,16 @@ def final_response(state: AgentState) -> dict[str, Any]:
     mode = state.get("mode", "offline")
     warnings = list(state.get("warnings", []))
 
-    def finish(text: str, grounding_status: str) -> dict[str, Any]:
+    def finish(text: str, grounding_status: str, violations: list[str] | None = None) -> dict[str, Any]:
         streamed = _emit({**working, "events": events}, {"type": "token", "text": text})
-        return {"final_response": text, "events": streamed, "mode": mode, "grounding": grounding_status, "warnings": warnings}
+        return {
+            "final_response": text,
+            "events": streamed,
+            "mode": mode,
+            "grounding": grounding_status,
+            "grounding_violations": list(violations or []),
+            "warnings": warnings,
+        }
 
     def finish_offline(text: str) -> dict[str, Any]:
         return finish(text, grounding.GROUNDING_OFFLINE)
@@ -705,10 +712,10 @@ def final_response(state: AgentState) -> dict[str, Any]:
                 raise RuntimeError("Empty response from the AI provider")
             # Grounding runs after the LLM composes the full answer. Only the
             # grounded text (or the deterministic fallback) is sent and stored.
-            grounding_status, text = grounding.finalize_llm_response(prose, state)
+            grounding_status, text, violations = grounding.finalize_llm_response_detailed(prose, state)
             if grounding_status == grounding.GROUNDING_FALLBACK:
                 logger.warning("Final response failed grounding validation. Used the deterministic template.")
-            return finish(text, grounding_status)
+            return finish(text, grounding_status, violations)
         except Exception as exc:
             logger.warning("Final response via LLM failed: %s", _short_error(exc))
             warnings.append(f"AI provider error while writing the response ({_short_error(exc)}). Used rule-based summary.")

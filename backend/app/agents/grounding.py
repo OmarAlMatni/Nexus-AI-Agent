@@ -184,11 +184,6 @@ def _add_number(numbers: set[Decimal], value: Any) -> None:
         return
 
 
-def _numbers_from_text(numbers: set[Decimal], text: str) -> None:
-    for match in _NUMBER_RE.finditer(text):
-        _add_number(numbers, match.group(0).replace(",", ""))
-
-
 def _normalize_name(value: str) -> str:
     return " ".join(str(value).split()).strip().casefold()
 
@@ -231,14 +226,19 @@ def _walk_evidence(node: Any, allowed: AllowedSets) -> None:
     elif isinstance(node, (int, float, Decimal)):
         _add_number(allowed.numbers, node)
     elif isinstance(node, str):
+        # Strings only contribute dates and quoted names. Digit runs inside ids,
+        # UUIDs and timestamps must never satisfy a numeric claim.
         _collect_dates(node, allowed)
-        _numbers_from_text(allowed.numbers, _mask_dates(node))
         for quoted in _quoted_spans(node):
             _add_name(allowed.names, quoted)
 
 
 def allowed_sets(corpus: dict[str, Any]) -> AllowedSets:
     """Build the allowed numbers, dates and names/titles from a serialized corpus.
+
+    Numbers are built structurally: numeric leaf values in the evidence, list lengths
+    and admitted system constants. Strings never contribute numbers, so digits inside
+    ids, UUIDs and timestamps cannot ground a claim.
 
     System constants are also admitted: today's date, the proposal TTL and the default
     7-day deadline window when a deadline-using tool ran (tool request arguments are
@@ -353,8 +353,11 @@ def append_failure_caveat(text: str, state: dict[str, Any]) -> str:
 
 
 # ------------------------------------------------------------------ final decision
-def ground_llm_response(prose: str, state: dict[str, Any]) -> tuple[str, str]:
-    """Return (grounding, text) for LLM prose. Fail closed: discard on any unsupported claim.
+def ground_llm_response_detailed(prose: str, state: dict[str, Any]) -> tuple[str, str, list[str]]:
+    """Return (grounding, text, violations) for LLM prose.
+
+    Fail closed: discard on any unsupported claim. The violations list holds the exact
+    unsupported claims so they can be stored on the run and shown in the eval report.
 
     General-intent turns with no tool calls have no evidence corpus (greetings, capability
     questions), so strict claim checking is skipped for them only. Data-bearing answers
@@ -362,17 +365,29 @@ def ground_llm_response(prose: str, state: dict[str, Any]) -> tuple[str, str]:
     """
     text = (prose or "").strip()
     if not text:
-        return GROUNDING_FALLBACK, responder.compose_offline_response(state)
+        return GROUNDING_FALLBACK, responder.compose_offline_response(state), ["response was empty"]
     if state.get("intent") == "general" and not state.get("tool_results"):
-        return GROUNDING_PASSED, text
-    if validate_prose(text, state):
-        return GROUNDING_FALLBACK, responder.compose_offline_response(state)
-    return GROUNDING_PASSED, text
+        return GROUNDING_PASSED, text, []
+    issues = validate_prose(text, state)
+    if issues:
+        return GROUNDING_FALLBACK, responder.compose_offline_response(state), issues
+    return GROUNDING_PASSED, text, []
+
+
+def ground_llm_response(prose: str, state: dict[str, Any]) -> tuple[str, str]:
+    """Return (grounding, text) for LLM prose. Fail closed: discard on any unsupported claim."""
+    grounding, text, _ = ground_llm_response_detailed(prose, state)
+    return grounding, text
+
+
+def finalize_llm_response_detailed(prose: str, state: dict[str, Any]) -> tuple[str, str, list[str]]:
+    grounding, text, violations = ground_llm_response_detailed(prose, state)
+    return grounding, append_failure_caveat(text, state), violations
 
 
 def finalize_llm_response(prose: str, state: dict[str, Any]) -> tuple[str, str]:
-    grounding, text = ground_llm_response(prose, state)
-    return grounding, append_failure_caveat(text, state)
+    grounding, text, _ = finalize_llm_response_detailed(prose, state)
+    return grounding, text
 
 
 def finalize_offline_response(state: dict[str, Any]) -> tuple[str, str]:

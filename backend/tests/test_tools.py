@@ -167,3 +167,15 @@ def test_create_proposal_does_not_change_data(demo, db):
     assert proposal.status == "pending"
     assert db.scalar(select(func.count(Task.id))) == before
     assert db.scalar(select(Task.id).where(Task.title == "Proposed only")) is None
+
+
+def test_get_project_tasks_status_counts_matches_returned_rows(demo, db):
+    ctx = _ctx(demo, db)
+    r = run_read_tool(ctx, "get_project_tasks", {})
+    assert r.ok
+    rows = r.data["tasks"]
+    counts = r.data["status_counts"]
+    assert counts == {"backlog": 0, "todo": 6, "in_progress": 2, "in_review": 1, "done": 1}
+    expected = {status: sum(1 for row in rows if row["status"] == status) for status in counts}
+    assert counts == expected
+    assert r.data["total"] == len(rows)

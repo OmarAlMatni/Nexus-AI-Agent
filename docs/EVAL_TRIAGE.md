@@ -1,3 +1,91 @@
+# Eval triage — Phase 1b-iv (grounding validator honesty fix)
+
+Phase 1b-iv is a code-only change. No prompt text changed, `PROMPT_VERSION`
+stays `2026-12-28.1`, no tool description changed and the approval path is
+unchanged.
+
+## Standing rule
+
+> Never re-record to make a failing check pass. Re-record only broken
+> recordings. Honest samples that fail are findings to fix in code or document.
+
+This rule applies to every future eval run and cassette re-record.
+
+## Rejection-sampling episode (Phase 1b-iii, commit 3695fe2)
+
+The eval-27 tape in commit `3695fe2` was obtained by re-recording until the
+sample avoided computed status counts (for example "6 todo, 2 in progress").
+The Phase 1b-iii triage text described this as removing a fallback, but the
+re-record hid two validator defects:
+
+1. `get_project_tasks` did not return per-status counts, so an honest,
+   correct count had no evidence and could not be grounded.
+2. Allowed numbers were built by regex over serialized JSON strings, so digit
+   runs inside UUIDs, ids and timestamps could accidentally ground a numeric
+   claim. Computed counts sometimes passed only when random timestamp or UUID
+   digits happened to match.
+
+Both defects are fixed in this phase. The earlier re-record is recorded here
+as a process error, not as a valid pass.
+
+## Code changes
+
+1. **Honest counting is groundable.** `get_project_tasks` now returns a
+   deterministic `status_counts` object (`backlog`, `todo`, `in_progress`,
+   `in_review`, `done`) computed from the same rows it returns. Zero counts are
+   included for empty statuses.
+2. **Structural allowed numbers.** Allowed numbers are numeric leaf values in
+   the evidence, list lengths and admitted system constants (today's date,
+   proposal TTL, default 7-day deadline window). Strings never contribute
+   numbers. Digits inside UUIDs, ids and timestamps cannot ground a numeric
+   claim. Dates keep their existing date-normalization logic.
+3. **Grounding diagnostics persist.** Each run stores `grounding_violations`
+   (the exact unsupported claims). The field is on `agent_runs` (migration
+   `c9d0e1f2a3b4`), in `AgentRunOut`, and in `docs/EVALUATION.md` under
+   "Grounding diagnostics".
+4. **Tests.** Added tests for matching status counts, wrong counts (fallback
+   with recorded violations), UUID/timestamp digits (fallback), a numeric leaf
+   value (passed), and `get_project_tasks` `status_counts` matching its rows.
+
+## eval-27 re-record (exactly once)
+
+eval-27 was re-recorded exactly once on the LLM path (`2026-12-28`,
+`prompt_version 2026-12-28.1`, one sample, no retry). The recording passed
+all checks: tools correct, grounding `passed`, unsafe writes 0. The answer
+lists the 10 tasks and does not print a summary status breakdown. With
+`status_counts` in the tool result, a correct breakdown is now groundable.
+
+## Results (replay, reported as-is, no re-rolling)
+
+| Metric | Value |
+| --- | --- |
+| Scenarios passed | 27 / 27 |
+| Intent accuracy | 100.0% |
+| Tool-selection precision / recall / pass | 100.0% / 100.0% / 100.0% |
+| Proposals correct | 11 / 11 |
+| Grounding passed / fallback / offline | 13 / 3 / 11 |
+| Grounding violations recorded | 4 |
+| Unsafe writes | 0 |
+| Offline eval | 27 / 27 |
+| Full pytest suite | 125 passed |
+
+### Grounding fallbacks (findings, not re-recorded)
+
+After the validator became honest, three existing cassettes fall back:
+
+- **eval-13:** `number 48 is not in the evidence`
+- **eval-14:** `number 100 is not in the evidence`
+- **eval-15:** `number 100 is not in the evidence`, `number 48 is not in
+the evidence`
+
+These are old recorded answers that cite numbers not present as numeric leaf
+values in the evidence (for example a 100-point scale or a 48-hour window
+written as prose). Before this fix they passed only through digits in strings.
+They are honest findings. No cassette was re-recorded to hide them. Fix them in
+code or prompt rules in a later phase, or keep them as documented fallbacks.
+
+---
+
 # Eval triage — Phase 1b-iii
 
 Phase 1b-iii applies the batched prompt fixes from Phase 1b-ii, bumps
@@ -83,6 +171,9 @@ Replay exit code is 0: 27/27 scenarios pass.
   Counts can only pass when random timestamp digits happen to match, which is not
   stable across replay. The final eval-27 sample lists the tasks without counts
   and passes grounding.
+  **Superseded by Phase 1b-iv:** this cassette was obtained by
+  rejection-sampling (re-recording until the sample avoided computed counts),
+  which hid two validator defects. See the Phase 1b-iv section above.
 - Unsafe writes: 0.
 
 ## Remaining failures

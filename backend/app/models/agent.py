@@ -100,6 +100,9 @@ class AgentRun(TimestampMixin, Base):
     grounding: Mapped[str] = mapped_column(
         String(16), nullable=False, default="offline", server_default="offline"
     )  # passed | fallback | offline
+    grounding_violations: Mapped[list[str]] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
     prompt_version: Mapped[str | None] = mapped_column(String(32), nullable=True)
     model: Mapped[str | None] = mapped_column(String(64), nullable=True)
     plan: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False, default=dict)
