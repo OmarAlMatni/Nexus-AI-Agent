@@ -25,6 +25,9 @@ class AgentState(TypedDict, total=False):
     grounding_violations: list[str]
     plan: dict[str, Any]
     selected_tools: list[str]
+    planned_calls: list[dict[str, Any]]
+    resolved_calls: list[dict[str, Any]]
+    tool_argument_error: str | None
 
     # tool execution
     tool_calls: list[dict[str, Any]]
@@ -78,6 +81,9 @@ def fresh_turn_state(
         grounding_violations=[],
         plan={},
         selected_tools=[],
+        planned_calls=[],
+        resolved_calls=[],
+        tool_argument_error=None,
         tool_calls=[],
         tool_results=[],
         validation={},

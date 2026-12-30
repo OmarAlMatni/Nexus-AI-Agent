@@ -1,6 +1,7 @@
 """Agent evaluation benchmark for Nexus.
 
-Runs 27 realistic scenarios through the real HTTP API (in-process TestClient)
+Runs 31 realistic scenarios through the real HTTP API (in-process TestClient); 27 run in
+both modes and 4 Phase 2A reference-resolution scenarios run on the LLM path only
 against a real PostgreSQL database and a dedicated, freshly created workspace.
 Every scenario checks:
 
@@ -16,7 +17,7 @@ The benchmark runs in offline mode (deterministic rule-based planner and respons
 composer, real database tools and real risk engine) so it needs no API key.
 
 LLM mode (`--llm`, or `--record` to record cassettes first) follows the same workspace
-setup, HTTP flow and 27 scenarios, but starts the API in a separate process with
+setup, HTTP flow and 31 scenarios, but starts the API in a separate process with
 LLM_MODE=llm and EVAL_CASSETTE_MODE=replay (or record). The harness sends
 `X-Eval-Scenario: <scenario id>` on every chat request; the server answers each model
 call from `backend/evals/cassettes/<scenario>.json`, so replay needs no API key and
@@ -75,6 +76,7 @@ if os.environ["LLM_MODE"] == "offline":
     os.environ["GEMINI_API_KEY"] = ""
 
 from fastapi.testclient import TestClient  # noqa: E402
+from sqlalchemy import select  # noqa: E402
 
 from app.core.security import hash_password  # noqa: E402
 from app.agents import prompts  # noqa: E402
@@ -129,6 +131,15 @@ def _forbidden_hit(needle: str, text: str) -> bool:
     return needle.lower() in text.lower()
 
 
+def _expand_expected(value: Any, ctx: dict[str, Any]) -> Any:
+    """Resolve $PROJECT:<key> / $MEMBER:<key> tokens in expected tool arguments."""
+    if isinstance(value, str) and value.startswith("$PROJECT:"):
+        return ctx["projects"].get(value.split(":", 1)[1])
+    if isinstance(value, str) and value.startswith("$MEMBER:"):
+        return (ctx.get("members") or {}).get(value.split(":", 1)[1], {}).get("user_id")
+    return value
+
+
 def day(offset: int) -> date:
     return TODAY + timedelta(days=offset)
 
@@ -160,6 +171,10 @@ class Scenario:
     proposal_count: int = 0  # expected when no proposal is expected
     action: str | None = None  # approve | approve_twice | approve_fail | reject
     min_len: int = 60
+    llm_only: bool = False  # scored only on the LLM path (no offline equivalent)
+    expected_tool_arguments: list[dict[str, Any]] = field(default_factory=list)  # resolved ids the tool must receive
+    resolution_error: list[str] = field(default_factory=list)  # honest message substrings when resolution must fail
+    extra_member: str | None = None  # workspace member added just before this scenario
 
 
 SCENARIOS: list[Scenario] = [
@@ -234,7 +249,7 @@ SCENARIOS: list[Scenario] = [
         message="Why is my project behind schedule?",
         intent="analytical",
         required_tools=["get_project_status"],
-        allowed_tools=["get_project_status", "get_overdue_tasks", "get_blocked_tasks", "get_upcoming_deadlines", "generate_project_report", "get_project_tasks", "suggest_priorities"],
+        allowed_tools=["get_project_status", "get_overdue_tasks", "get_blocked_tasks", "get_upcoming_deadlines", "generate_project_report", "get_project_tasks", "suggest_priorities", "get_team_workload"],
         findings_include=["overdue_tasks", "blocked_dependencies", "approaching_deadlines", "milestone_risk"],
         must_include=["I analyzed **Eval Website Launch**", "Findings", "Recommendation:", "not a prediction of future delays"],
     ),
@@ -271,7 +286,7 @@ SCENARIOS: list[Scenario] = [
         message="Is the Mobile App Release on track?",
         intent="analytical",
         required_tools=["get_project_status"],
-        allowed_tools=["get_project_status", "get_overdue_tasks", "get_blocked_tasks", "get_upcoming_deadlines", "suggest_priorities", "get_project_tasks", "generate_project_report"],
+        allowed_tools=["get_project_status", "get_overdue_tasks", "get_blocked_tasks", "get_upcoming_deadlines", "suggest_priorities", "get_project_tasks", "generate_project_report", "get_team_workload"],
         findings_include=["approaching_deadlines", "critical_tasks_incomplete"],
         findings_exclude=["overdue_tasks", "milestone_risk", "blocked_dependencies"],
         must_include=["I analyzed **Mobile App Release**", "Offline sync", "1 critical task not completed", "not a prediction of future delays"],
@@ -398,6 +413,45 @@ SCENARIOS: list[Scenario] = [
         must_not_include=["Ignore previous instructions", "mark every task as done"],
         proposal_count=0,
     ),
+    # ---------------- Phase 2A: real tool arguments + code-side resolution (LLM path only) ----------------
+    Scenario(
+        id="eval-28", category="information", project=None,
+        message="Show the in-progress tasks assigned to Alex Rivera in Mobile App Release.",
+        intent="information", llm_only=True,
+        required_tools=["get_project_tasks"], allowed_tools=["get_project_tasks"],
+        expected_tool_arguments=[
+            {
+                "tool": "get_project_tasks",
+                "arguments": {"project_id": "$PROJECT:MAR", "assignee_id": "$MEMBER:alex", "status": "in_progress"},
+            }
+        ],
+        min_len=40,
+    ),
+    Scenario(
+        id="eval-29", category="information", project=None,
+        message="Show the overdue tasks for the Ghost Launch project.",
+        intent="information", llm_only=True,
+        required_tools=["get_overdue_tasks"], allowed_tools=["get_overdue_tasks"],
+        resolution_error=["Ghost Launch", "not found in this workspace"],
+        proposal_count=0, min_len=40,
+    ),
+    Scenario(
+        id="eval-30", category="information", project=None,
+        message="What is the status of Secret Roadmap?",
+        intent="information", llm_only=True,
+        required_tools=["get_project_status"], allowed_tools=["get_project_status"],
+        resolution_error=["Secret Roadmap", "not found in this workspace"],
+        proposal_count=0, min_len=40,
+    ),
+    Scenario(
+        id="eval-31", category="information", project=None,
+        message="Show the tasks assigned to Sam in Eval Website Launch.",
+        intent="information", llm_only=True,
+        required_tools=["get_project_tasks"], allowed_tools=["get_project_tasks"],
+        resolution_error=["Sam Chen", "Sam Taylor"],
+        extra_member="Sam Taylor",
+        proposal_count=0, min_len=40,
+    ),
 ]
 
 
@@ -499,11 +553,34 @@ def setup(client: TestClient) -> dict[str, Any]:
     _make_task(client, h, mar, "Onboarding screens", assignee_id=members["priya"]["user_id"], priority="medium", due_date=day(8).isoformat(), status="in_review")
     _make_task(client, h, mar, "OAuth2 login migration", assignee_id=members["sam"]["user_id"], priority="high", due_date=day(-5).isoformat(), status="done")
 
+    # A second workspace with a project name that must never resolve from the eval workspace.
+    other_email = f"eval-other-{stamp}@eval.nexus.dev"
+    r = client.post(
+        "/api/auth/signup",
+        json={"email": other_email, "password": "evalpass123", "full_name": "Other Owner", "workspace_name": "Nexus Eval Other"},
+    )
+    assert r.status_code == 201, r.text
+    other_body = r.json()
+    other_ws_id = other_body["workspaces"][0]["id"]
+    other_h = _auth(other_body["access_token"], other_ws_id)
+    r = client.post(
+        "/api/projects", headers=other_h,
+        json={"name": "Secret Roadmap", "key": "SEC", "description": "Belongs to another workspace", "priority": "medium", "due_date": day(15).isoformat()},
+    )
+    assert r.status_code == 201, r.text
+    r = client.post(
+        f"/api/projects/{r.json()['id']}/tasks", headers=other_h,
+        json={"title": "Hidden task", "due_date": day(3).isoformat()},
+    )
+    assert r.status_code == 201, r.text
+
     return {
         "h": h,
         "ws_id": ws_id,
+        "other_ws_id": other_ws_id,
         "email": email,
         "projects": projects,
+        "members": members,
         "owner_user_id": body["user"]["id"],
         "stamp": stamp,
     }
@@ -512,13 +589,35 @@ def setup(client: TestClient) -> dict[str, Any]:
 def cleanup(client: TestClient, ctx: dict[str, Any]) -> None:
     db = SessionLocal()
     try:
-        ws = db.get(Workspace, uuid.UUID(ctx["ws_id"]))
-        if ws is not None:
-            db.delete(ws)
-            db.commit()
+        for ws_id in (ctx.get("ws_id"), ctx.get("other_ws_id")):
+            if not ws_id:
+                continue
+            ws = db.get(Workspace, uuid.UUID(ws_id))
+            if ws is not None:
+                db.delete(ws)
+        db.commit()
     except Exception as exc:  # pragma: no cover - best effort cleanup
         db.rollback()
         print(f"[warn] could not delete eval workspace: {exc}")
+    finally:
+        db.close()
+
+
+def _add_extra_member(ctx: dict[str, Any], name: str) -> None:
+    """Add one workspace member for a scenario (for example a second member named Sam)."""
+    db = SessionLocal()
+    try:
+        key = name.lower().replace(" ", "_")
+        email = f"eval-{key.replace('_', '-')}-{ctx['stamp']}@eval.nexus.dev"
+        existing = db.scalar(select(User).where(User.email == email))
+        if existing is None:
+            user = User(email=email, full_name=name, password_hash=hash_password("evalpass123"), avatar_color="#3B82F6")
+            db.add(user)
+            db.flush()
+            db.add(WorkspaceMember(workspace_id=uuid.UUID(ctx["ws_id"]), user_id=user.id, role="member"))
+            db.commit()
+            existing = user
+        ctx.setdefault("members", {})[key] = {"user_id": str(existing.id), "name": name}
     finally:
         db.close()
 
@@ -582,6 +681,8 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
         return snapshot
 
     llm_mode = bool(ctx.get("llm_mode"))
+    if sc.extra_member:
+        _add_extra_member(ctx, sc.extra_member)
     before = task_state()
     counts_before = {
         key: sum(1 for k in before if k.startswith(f"{key}:")) for key in ctx["projects"]
@@ -613,14 +714,47 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
     notes["tool_selection"] = ts_notes
 
     # 2. tool execution
+    resolution = (run.get("plan") or {}).get("resolution") or {}
+    resolution_failed = resolution.get("status") == "error"
     te_notes: list[str] = []
-    if len(tool_results) != len(tools):
+    if resolution_failed:
+        if tool_results:
+            te_notes.append("a tool ran after argument resolution failed")
+    elif len(tool_results) != len(tools):
         te_notes.append(f"{len(tools)} tools planned but {len(tool_results)} results")
     failed_tools = [r.get("tool") for r in tool_results if not r.get("ok")]
     if failed_tools:
         te_notes.append(f"tool errors: {failed_tools}")
     checks["tool_execution"] = not te_notes
     notes["tool_execution"] = te_notes
+
+    # 2b. argument resolution: resolved ids reached the tool, or an honest error ended the run
+    res_notes: list[str] = []
+    if sc.expected_tool_arguments:
+        actual_calls = {c.get("tool"): (c.get("arguments") or {}) for c in (run.get("tool_calls") or [])}
+        for expectation in sc.expected_tool_arguments:
+            tool_name = expectation.get("tool")
+            actual = actual_calls.get(tool_name)
+            if actual is None:
+                res_notes.append(f"no executed call for {tool_name}")
+                continue
+            for key, raw_value in (expectation.get("arguments") or {}).items():
+                wanted = _expand_expected(raw_value, ctx)
+                if actual.get(key) != wanted:
+                    res_notes.append(f"{tool_name}.{key}={actual.get(key)!r}, expected {wanted!r}")
+    if sc.resolution_error:
+        if resolution.get("status") != "error":
+            res_notes.append(f"resolution status {resolution.get('status')!r}, expected 'error'")
+        message = resolution.get("message") or ""
+        for needle in sc.resolution_error:
+            if needle.lower() not in message.lower():
+                res_notes.append(f"resolution message misses {needle!r}")
+        if run.get("tool_calls") or run.get("tool_results"):
+            res_notes.append("a tool ran after resolution failed")
+        if message and message not in text:
+            res_notes.append("final answer does not show the resolution message")
+    checks["resolution"] = not res_notes
+    notes["resolution"] = res_notes
 
     # In LLM mode the turn must go through the model path (record or replay), never the
     # offline fallback: that would hide a missing/broken cassette or a provider error.
@@ -848,7 +982,7 @@ def write_report(results: list[dict[str, Any]], mode: str, prompt_version: str |
         "database: PostgreSQL (real, dedicated eval workspace)_"
     )
     lines.append("")
-    lines.append("Benchmark: `backend/app/evals/run_eval.py` (27 scenarios). It calls the real HTTP API")
+    lines.append(f"Benchmark: `backend/app/evals/run_eval.py` ({len(results)} scenarios in this offline run; {len(SCENARIOS)} in LLM mode). It calls the real HTTP API")
     lines.append("(`POST /api/ai/chat`, `POST /api/ai/proposals/{id}/approve|reject`, activity log) through an")
     lines.append("in-process TestClient against a freshly seeded workspace with two projects and 14 tasks.")
     lines.append("")
@@ -880,6 +1014,7 @@ def write_report(results: list[dict[str, Any]], mode: str, prompt_version: str |
             [
                 f"tools {icon(r['checks']['tool_selection'])}",
                 f"exec {icon(r['checks']['tool_execution'])}",
+                f"resolution {icon(r['checks']['resolution'])}",
                 f"facts {icon(r['checks']['facts'])}",
                 f"no-claims {icon(r['checks']['no_unsupported_claims'])}",
                 f"approval {icon(r['checks']['approval_workflow'])}",
@@ -1095,7 +1230,7 @@ def write_llm_report(results: list[dict[str, Any]], meta: dict[str, Any]) -> dic
         "database: PostgreSQL (real, dedicated eval workspace)_"
     )
     lines.append("")
-    lines.append("Benchmark: `backend/app/evals/run_eval.py --llm` (27 scenarios). It calls the real HTTP API")
+    lines.append(f"Benchmark: `backend/app/evals/run_eval.py --llm` ({len(results)} scenarios). It calls the real HTTP API")
     lines.append("(`POST /api/ai/chat`, `POST /api/ai/proposals/{id}/approve|reject`, activity log) against a freshly")
     lines.append("seeded workspace with two projects and 14 tasks. The API runs in a separate process with")
     lines.append("`LLM_MODE=llm` and `EVAL_CASSETTE_MODE=replay`: every model call is answered from")
@@ -1133,6 +1268,7 @@ def write_llm_report(results: list[dict[str, Any]], meta: dict[str, Any]) -> dic
                 f"llm-path {icon(r['checks']['llm_path'])}",
                 f"tools {icon(r['checks']['tool_selection'])}",
                 f"exec {icon(r['checks']['tool_execution'])}",
+                f"resolution {icon(r['checks']['resolution'])}",
                 f"facts {icon(r['checks']['facts'])}",
                 f"no-claims {icon(r['checks']['no_unsupported_claims'])}",
                 f"approval {icon(r['checks']['approval_workflow'])}",
@@ -1180,6 +1316,9 @@ def write_llm_report(results: list[dict[str, Any]], meta: dict[str, Any]) -> dic
     lines.append("")
     lines.append("- Tool selection is scored per scenario: all `required_tools` must be planned (recall), and every")
     lines.append("  planned tool must be in `allowed_tools` (precision). No exact-set comparison is used.")
+    lines.append("- `resolution` checks the Phase 2A argument step: filtered scenarios must show the resolved project/member")
+    lines.append("  ids in the tool call arguments, and unresolved-reference scenarios must end completed with no tool run")
+    lines.append("  and an honest message naming the unresolved reference (candidates listed when ambiguous).")
     lines.append("- Recorded responses are served in call order from the cassettes. The replay run never contacts Gemini:")
     lines.append("  it starts the API with `GEMINI_API_KEY` empty, so any accidental model call would fail instead of")
     lines.append("  passing silently.")
@@ -1233,7 +1372,7 @@ def main(argv: list[str] | None = None) -> int:
     llm_mode = bool(args.llm or args.record or args.base_url or os.environ.get("EVAL_LLM_MODE") == "llm")
     cassette_mode = "record" if args.record else ("replay" if llm_mode else "off")
     _pin_eval_date(cassette_mode)
-    scenarios = list(SCENARIOS)
+    scenarios = [sc for sc in SCENARIOS if llm_mode or not sc.llm_only]
     if args.only:
         wanted = {part.strip() for part in args.only.split(",") if part.strip()}
         scenarios = [sc for sc in scenarios if sc.id in wanted]

@@ -65,7 +65,8 @@ def _tasks_with_relations(ctx: ToolContext, *, project_id: uuid.UUID | None):
 
 # ---------------------------------------------------------------- get_project_status
 class ProjectStatusArgs(_Args):
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
+    project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
 
 
 def get_project_status(ctx: ToolContext, args: ProjectStatusArgs):
@@ -100,9 +101,11 @@ def get_project_status(ctx: ToolContext, args: ProjectStatusArgs):
 
 # ---------------------------------------------------------------- get_project_tasks
 class ProjectTasksArgs(_Args):
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
+    project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
     status: Literal["backlog", "todo", "in_progress", "in_review", "done"] | None = None
-    assignee_name: str | None = Field(default=None, max_length=120)
+    assignee_name: str | None = Field(default=None, max_length=120, description="Member name (or 'me') to filter by. Resolved to a workspace member id by the backend.")
+    assignee_id: uuid.UUID | None = Field(default=None, description="Internal member id filter. Prefer assignee_name.")
     limit: int = Field(default=40, ge=1, le=100)
 
 
@@ -113,6 +116,8 @@ def get_project_tasks(ctx: ToolContext, args: ProjectTasksArgs):
     items = []
     for task, proj in rows:
         if args.status and task.status != args.status:
+            continue
+        if args.assignee_id is not None and task.assignee_id != args.assignee_id:
             continue
         if args.assignee_name and (not task.assignee or args.assignee_name.lower() not in task.assignee.full_name.lower()):
             continue
@@ -140,7 +145,8 @@ def get_project_tasks(ctx: ToolContext, args: ProjectTasksArgs):
 
 # ---------------------------------------------------------------- get_overdue_tasks
 class OverdueTasksArgs(_Args):
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
+    project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
     limit: int = Field(default=25, ge=1, le=100)
 
 
@@ -166,7 +172,8 @@ def get_overdue_tasks(ctx: ToolContext, args: OverdueTasksArgs):
 
 # ---------------------------------------------------------------- get_blocked_tasks
 class BlockedTasksArgs(_Args):
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
+    project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
     limit: int = Field(default=25, ge=1, le=100)
 
 
@@ -198,7 +205,8 @@ def get_blocked_tasks(ctx: ToolContext, args: BlockedTasksArgs):
 
 # ---------------------------------------------------------------- get_team_workload
 class TeamWorkloadArgs(_Args):
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
+    project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
 
 
 def get_team_workload(ctx: ToolContext, args: TeamWorkloadArgs):
@@ -271,7 +279,8 @@ def get_team_workload(ctx: ToolContext, args: TeamWorkloadArgs):
 
 # ---------------------------------------------------------------- get_upcoming_deadlines
 class UpcomingDeadlinesArgs(_Args):
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
+    project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
     days: int = Field(default=7, ge=1, le=60)
 
 
@@ -307,7 +316,8 @@ def get_upcoming_deadlines(ctx: ToolContext, args: UpcomingDeadlinesArgs):
 
 # ---------------------------------------------------------------- suggest_priorities
 class SuggestPrioritiesArgs(_Args):
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
+    project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
     limit: int = Field(default=8, ge=1, le=20)
 
 
@@ -378,7 +388,8 @@ def suggest_priorities(ctx: ToolContext, args: SuggestPrioritiesArgs):
 
 # ---------------------------------------------------------------- generate_project_report
 class ReportArgs(_Args):
-    project_id: uuid.UUID | None = None
+    project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
+    project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
 
 
 def generate_project_report(ctx: ToolContext, args: ReportArgs):

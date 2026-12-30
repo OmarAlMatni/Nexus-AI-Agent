@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session, selectinload
 
-from app.agents import grounding, llm, offline, prompts, responder, schemas
+from app.agents import grounding, llm, offline, prompts, resolution, responder, schemas
 from app.agents.state import AgentState
 from app.core import clock
 from app.agents.tools import CreateTaskArgs, UpdateTaskArgs, READ_TOOL_SPECS, ToolContext, ToolError, get_tool_descriptions, run_read_tool
@@ -178,6 +178,7 @@ def plan_execution(state: AgentState) -> dict[str, Any]:
     mode = state.get("mode", "offline")
     warnings = list(state.get("warnings", []))
     tools, needs_risk = offline.plan_tools(intent, state["user_message"])
+    planned_calls: list[dict[str, Any]] = [{"name": name, "arguments": {}} for name in tools]
     source = "offline"
     reason = "Rule-based tool selection."
     if llm.llm_enabled() and mode == "llm":
@@ -196,9 +197,9 @@ def plan_execution(state: AgentState) -> dict[str, Any]:
                 default=str,
             )
             decision = llm.structured_call(schemas.ExecutionPlan, system, prompts.wrap_untrusted(payload))
-            chosen = [t for t in decision.tools if t in READ_TOOL_SPECS]
+            chosen = [{"name": entry.name, "arguments": entry.arguments} for entry in decision.tools if entry.name in READ_TOOL_SPECS]
             if intent != "action" or chosen:
-                tools = chosen
+                planned_calls = chosen
             needs_risk = decision.needs_risk_analysis or intent in ("analytical", "report")
             source = "llm"
             reason = "LLM selected tools from the request and context."
@@ -207,22 +208,61 @@ def plan_execution(state: AgentState) -> dict[str, Any]:
             warnings.append(f"AI provider error during planning ({_short_error(exc)}). Used rule-based logic.")
             mode = "offline_fallback"
             events = _emit({**state, "events": events}, {"type": "warning", "message": warnings[-1]})
+    tools = [call["name"] for call in planned_calls]
     if intent == "report" and "generate_project_report" not in tools:
-        tools.append("generate_project_report")
-    plan = {"tools": tools, "needs_risk_analysis": needs_risk, "source": source, "reason": reason, "intent_reason": state.get("intent_reason")}
+        planned_calls.append({"name": "generate_project_report", "arguments": {}})
+        tools = [call["name"] for call in planned_calls]
+    plan = {
+        "tools": tools,
+        "calls": planned_calls,
+        "needs_risk_analysis": needs_risk,
+        "source": source,
+        "reason": reason,
+        "intent_reason": state.get("intent_reason"),
+    }
     events = _emit(
         {**state, "events": events},
         {"type": "plan", "tools": tools, "needs_risk_analysis": needs_risk, "source": source},
     )
-    return {"selected_tools": tools, "plan": plan, "mode": mode, "warnings": warnings, "events": events}
+    return {"selected_tools": tools, "planned_calls": planned_calls, "plan": plan, "mode": mode, "warnings": warnings, "events": events}
+
+
+def resolve_arguments(state: AgentState) -> dict[str, Any]:
+    """Resolve model-chosen filter names to workspace ids before any tool runs."""
+    events = _emit(state, {"type": "node", "node": "resolve_arguments", "label": "Resolving tool arguments"})
+    plan = dict(state.get("plan") or {})
+    calls = list(state.get("planned_calls") or [])
+    if not calls:
+        plan["calls"] = []
+        plan["resolution"] = {"status": "ok", "message": "", "unresolved": []}
+        return {"resolved_calls": [], "tool_argument_error": None, "plan": plan, "events": events}
+    db = SessionLocal()
+    try:
+        result = resolution.resolve_tool_arguments(
+            db,
+            workspace_id=uuid.UUID(state["workspace_id"]),
+            user_id=uuid.UUID(state["user_id"]),
+            calls=calls,
+        )
+    finally:
+        db.close()
+    plan["calls"] = result.calls if result.ok else calls
+    plan["resolution"] = {
+        "status": "ok" if result.ok else "error",
+        "message": result.message,
+        "unresolved": list(result.unresolved),
+    }
+    if not result.ok:
+        return {"resolved_calls": [], "tool_argument_error": result.message, "plan": plan, "events": events}
+    return {"resolved_calls": result.calls, "tool_argument_error": None, "plan": plan, "events": events}
 
 
 def execute_tools(state: AgentState) -> dict[str, Any]:
     events = list(state.get("events", []))
     tool_calls: list[dict[str, Any]] = []
     tool_results: list[dict[str, Any]] = []
-    selected = state.get("selected_tools", [])
-    if not selected:
+    calls = list(state.get("resolved_calls") or [])
+    if not calls:
         events = _emit(state, {"type": "node", "node": "execute_tools", "label": "No data tools needed", "skipped": True})
         return {"tool_calls": tool_calls, "tool_results": tool_results, "events": events}
     events = _emit(state, {"type": "node", "node": "execute_tools", "label": "Executing tools"})
@@ -235,9 +275,11 @@ def execute_tools(state: AgentState) -> dict[str, Any]:
             project_id=uuid.UUID(state["project_id"]) if state.get("project_id") else None,
         )
         working: dict[str, Any] = {**state, "events": events}
-        for tool_name in selected:
-            working = {**working, "events": _emit(working, {"type": "tool_call", "tool": tool_name, "arguments": {}})}
-            result = run_read_tool(ctx, tool_name, {})
+        for call in calls:
+            tool_name = call["name"]
+            arguments = call.get("arguments") or {}
+            working = {**working, "events": _emit(working, {"type": "tool_call", "tool": tool_name, "arguments": arguments})}
+            result = run_read_tool(ctx, tool_name, arguments)
             record = result.as_record()
             tool_results.append(record)
             tool_calls.append(
@@ -699,6 +741,13 @@ def final_response(state: AgentState) -> dict[str, Any]:
     if state.get("execution_results"):
         return finish_offline(responder.compose_execution_message(state))
 
+    if state.get("tool_argument_error"):
+        return finish_offline(
+            "**I could not run the requested lookup.**\n\n"
+            f"{state['tool_argument_error']}\n\n"
+            "No data tools were run, so this answer does not fall back to a wider query."
+        )
+
     if state.get("intent") == "action":
         return finish_offline(responder.compose_pending_message(state))
 
@@ -727,6 +776,10 @@ def final_response(state: AgentState) -> dict[str, Any]:
 
 
 # ------------------------------------------------------------------ routing
+def route_after_resolution(state: AgentState) -> str:
+    return "final_response" if state.get("tool_argument_error") else "execute_tools"
+
+
 def route_after_risk(state: AgentState) -> str:
     return "propose_actions" if state.get("intent") == "action" else "final_response"
 
@@ -745,6 +798,7 @@ def build_graph(checkpointer: Any):
     graph.add_node("classify_intent", classify_intent)
     graph.add_node("retrieve_context", retrieve_context)
     graph.add_node("plan_execution", plan_execution)
+    graph.add_node("resolve_arguments", resolve_arguments)
     graph.add_node("execute_tools", execute_tools)
     graph.add_node("validate_results", validate_results)
     graph.add_node("risk_analysis", risk_analysis)
@@ -756,7 +810,8 @@ def build_graph(checkpointer: Any):
     graph.add_edge(START, "classify_intent")
     graph.add_edge("classify_intent", "retrieve_context")
     graph.add_edge("retrieve_context", "plan_execution")
-    graph.add_edge("plan_execution", "execute_tools")
+    graph.add_edge("plan_execution", "resolve_arguments")
+    graph.add_conditional_edges("resolve_arguments", route_after_resolution, {"execute_tools": "execute_tools", "final_response": "final_response"})
     graph.add_edge("execute_tools", "validate_results")
     graph.add_edge("validate_results", "risk_analysis")
     graph.add_conditional_edges("risk_analysis", route_after_risk, {"propose_actions": "propose_actions", "final_response": "final_response"})

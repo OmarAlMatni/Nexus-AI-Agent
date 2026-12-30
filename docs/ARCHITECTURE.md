@@ -144,7 +144,7 @@ A daily APScheduler job runs the same checks at `MONITOR_HOUR_UTC` when `MONITOR
 ## 4. LangGraph workflow
 
 ```
-START -> classify_intent -> retrieve_context -> plan_execution -> execute_tools
+START -> classify_intent -> retrieve_context -> plan_execution -> resolve_arguments -> execute_tools
       -> validate_results -> risk_analysis -> (needs_approval?) -> propose_actions
       -> human_approval (interrupt) --approve--> execute_actions -> final_response -> END
                                     --reject---> final_response -> END
@@ -157,16 +157,33 @@ START -> classify_intent -> retrieve_context -> plan_execution -> execute_tools
   Project resolution order: project named in the message, project bound to the
   conversation (`PATCH /api/ai/conversations/{id}/context`), the only active project,
   else the active project with the nearest deadline.
-* `plan_execution`: decides which read tools are needed. No unnecessary tools.
-  In LLM mode this is one structured LLM call that returns a list of tool names
-  (`ExecutionPlan`), not a model-driven function-calling loop. `execute_tools` then
-  runs the listed tools in a fixed order with default arguments. The graph does not
-  re-plan, retry or choose arguments per tool. Only the eight read tools are offered
-  to the planner; `create_task` and `update_task` go to `propose_actions`. This is a
-  deliberate tradeoff: predictable order and bounded LLM cost (one call per node),
-  but no adaptive tool calling.
-* `execute_tools`: runs read tools and records each call + result in state and DB.
-  Action requests are routed to the proposal path, not executed here.
+* `plan_execution`: decides which read tools are needed and with which filter
+  arguments. No unnecessary tools. In LLM mode this is one structured LLM call
+  (`ExecutionPlan`), not a model-driven function-calling loop. Each `tools` entry is
+  `{name, arguments}`; a legacy plain name string is normalized to `arguments: {}`.
+  Unknown or write tool names are dropped (plan salvage), but an invalid argument set
+  is never silently defaulted: it fails honestly in `resolve_arguments`. The planner
+  prompt includes each read tool's argument schema. `execute_tools` runs the listed
+  tools in a fixed order and the graph does not re-plan or retry. Only the eight read
+  tools are offered to the planner; `create_task` and `update_task` go to
+  `propose_actions`. This is a deliberate tradeoff: predictable order and bounded
+  LLM cost (one call per node), but no adaptive tool calling.
+* `resolve_arguments`: code-side resolution before any tool runs. The model may
+  choose filters, never scope. `workspace_id` and `user_id` always come from the
+  authenticated session; any model-supplied scope field is stripped and ignored, and
+  `me` / `myself` resolves to the signed-in user. Project and member names resolve to
+  ids only inside the authenticated workspace, so a name from another workspace never
+  resolves. A unique match proceeds with the resolved ids. Zero or multiple matches,
+  or an invalid argument set (for example an invalid enum value or an unknown
+  argument name), run no tool and never fall back to tool defaults: the run ends with
+  status `completed` and an honest message that names what could not be resolved,
+  listing candidates when the name is ambiguous. Nothing pauses. Resolved arguments
+  are validated against each read tool's Pydantic argument model before execution.
+  The outcome is stored on `agent_runs.plan.resolution`.
+* `execute_tools`: runs read tools with the validated, resolved arguments and records
+  each call + result in state and DB. Offline mode still plans by tool name only;
+  those calls normalize to empty arguments and keep the default behavior. Action
+  requests are routed to the proposal path, not executed here.
 * `validate_results`: checks only the tool envelope: each result must have `ok` true,
   and the node records tools whose `data` is empty. It does not re-check result schemas
   or verify content facts. Argument validation and output shapes are enforced inside
@@ -350,6 +367,14 @@ Phase 1b replay evals use this seam to run the LLM path without a provider key.
 
 * JWT HS256 access tokens (bcrypt password hashes). Secrets only in backend env.
 * Membership check on every route; project/task queries always filter by workspace.
+* Agent scope invariant (Phase 2A): the model chooses filters, never scope. Workspace
+  and user scope for every read tool come from the authenticated session (ToolContext
+  built from state). Model-supplied `workspace_id` / `user_id` arguments are stripped
+  and ignored. Project and member names resolve to ids only inside the session
+  workspace; a name from another workspace never resolves. `me` resolves to the
+  session user. Unresolved or ambiguous references and invalid arguments end the run
+  with an honest message and no tool run: never a silent default and never a wider
+  query than the user asked for.
 * Input validation with Pydantic on all bodies and query parameters.
 * Rate limit: `/api/ai/chat` and `/api/ai/proposals/*` limited per user (sliding window).
 * Proposal lifecycle: pending -> approved -> executed, or rejected / expired / failed / stale.
@@ -371,18 +396,20 @@ Phase 1b replay evals use this seam to run the LLM path without a provider key.
 
 ## 7. Testing and evaluation
 
-* Backend test suite (`backend/tests/`): 93 pytest tests against PostgreSQL covering auth,
+* Backend test suite (`backend/tests/`): pytest tests against PostgreSQL covering auth,
   projects/tasks/dependencies/comments, workspace isolation, agent tools, the LangGraph
   approval flow (approve, reject, duplicate approve, expiry, failed execution, prompt
-  injection), monitoring and the Phase 1a grounding validator. The grounding tests use
-  pure functions and the `llm.set_chat_model()` seam, so they need no API key.
-* Agent evaluation benchmark (`backend/app/evals/run_eval.py`): 27 end-to-end scenarios
-  (information, analytical, report, create/update actions, safety) that run through the
-  HTTP API on a fresh workspace and check tool selection, tool execution, factual
-  correctness, unsupported claims, approval workflow correctness and response quality.
-  Results and metric definitions are in `docs/EVALUATION.md`; the documented results were
-  produced in offline mode. Run the same benchmark with `EVAL_LLM_MODE=llm` after setting
-  `GEMINI_API_KEY` to measure the LLM path.
+  injection), monitoring, the grounding validator and Phase 2A tool-argument
+  resolution. The grounding and argument-resolution tests use pure functions and the
+  `llm.set_chat_model()` seam, so they need no API key.
+* Agent evaluation benchmark (`backend/app/evals/run_eval.py`): 31 end-to-end scenarios
+  (information, analytical, report, create/update actions, safety, and 4 LLM-only
+  reference-resolution scenarios) that run through the HTTP API on a fresh workspace
+  and check tool selection, tool execution, argument resolution, factual correctness,
+  unsupported claims, approval workflow correctness and response quality. Results and
+  metric definitions are in `docs/EVALUATION.md`. 27 scenarios run in offline mode; LLM
+  mode replays all 31 from cassettes (recorded with `--record` on one pinned
+  `EVAL_TODAY`) and needs no API key.
 
 ## 8. Milestones
 
@@ -391,7 +418,7 @@ Phase 1b replay evals use this seam to run the LLM path without a provider key.
 3. Project, task, dependency, comment, activity, dashboard APIs.
 4. Risk engine, monitoring scheduler, reports.
 5. LangGraph agent, tools, proposals, approval, SSE chat.
-6. Backend tests + agent evaluation benchmark (27 scenarios, see `docs/EVALUATION.md`).
+6. Backend tests + agent evaluation benchmark (31 scenarios, see `docs/EVALUATION.md`).
 7. Frontend shell, design system, auth pages.
 8. Dashboard, Projects, Project detail, Kanban, My Tasks, Activity, Reports, Settings.
 9. AI Command Center with streaming, timeline, proposal cards.

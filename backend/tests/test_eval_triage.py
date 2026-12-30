@@ -13,7 +13,8 @@ def test_execution_plan_salvages_read_tools_from_write_tool_names():
         tools=["create_task", "get_overdue_tasks", "update_task", "nonsense", "get_project_status"],
         needs_risk_analysis=False,
     )
-    assert plan.tools == ["get_overdue_tasks", "get_project_status"]
+    assert [t.name for t in plan.tools] == ["get_overdue_tasks", "get_project_status"]
+    assert all(t.arguments == {} for t in plan.tools)
 
 
 def test_replay_plan_with_write_tool_keeps_valid_read_tools(monkeypatch, tmp_path):
@@ -44,7 +45,7 @@ def test_replay_plan_with_write_tool_keeps_valid_read_tools(monkeypatch, tmp_pat
         plan = llm.structured_call(schemas.ExecutionPlan, "sys", "hi")
     finally:
         llm.set_eval_scenario(None)
-    assert plan.tools == ["get_project_tasks"]
+    assert [t.name for t in plan.tools] == ["get_project_tasks"]
 
 
 def test_me_and_myself_resolve_to_requesting_user():
@@ -101,7 +102,7 @@ def test_cassette_recording_date_is_inferred_and_recorded_on_wins(tmp_path):
 def test_checked_in_cassettes_have_one_recording_date():
     cassette_dir = Path(__file__).resolve().parents[1] / "evals" / "cassettes"
     documents = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(cassette_dir.glob("eval-*.json"))]
-    assert len(documents) == 27
+    assert len(documents) == 31
     dates = {document.get("recorded_on") for document in documents}
     assert None not in dates and len(dates) == 1
     assert replay_date.recording_date(cassette_dir) == date.fromisoformat(next(iter(dates)))

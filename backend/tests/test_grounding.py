@@ -240,9 +240,14 @@ def test_month_day_matches_iso_date_in_evidence():
 
 def test_unknown_or_wrong_year_date_fails():
     state = evidence_state()
-    assert grounding.validate_prose("Due December 30.", state)
+    today = date.today()
+    unknown = date(2030, 3, 3)
+    if (unknown.month, unknown.day) == (today.month, today.day):
+        unknown = date(2030, 4, 4)
+    label = f"{unknown.strftime('%B')} {unknown.day}"
+    assert grounding.validate_prose(f"Due {label}.", state)
     assert grounding.validate_prose("Due December 29, 2027.", state)
-    status, _ = grounding.ground_llm_response("The deadline is December 30.", state)
+    status, _ = grounding.ground_llm_response(f"The deadline is {label}.", state)
     assert status == "fallback"
 
 

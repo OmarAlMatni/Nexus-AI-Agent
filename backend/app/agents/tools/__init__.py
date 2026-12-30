@@ -71,9 +71,16 @@ TOOL_DESCRIPTIONS: dict[str, str] = {name: spec.description for name, spec in RE
 TOOL_DESCRIPTIONS.update(writes.WRITE_TOOL_DESCRIPTIONS)
 
 
-def get_tool_descriptions(names: list[str] | None = None) -> list[dict[str, str]]:
+def get_tool_descriptions(names: list[str] | None = None) -> list[dict[str, Any]]:
     names = names or list(TOOL_DESCRIPTIONS.keys())
-    return [{"name": n, "description": TOOL_DESCRIPTIONS.get(n, "")} for n in names]
+    entries: list[dict[str, Any]] = []
+    for n in names:
+        entry: dict[str, Any] = {"name": n, "description": TOOL_DESCRIPTIONS.get(n, "")}
+        spec = READ_TOOL_SPECS.get(n)
+        if spec is not None:
+            entry["arguments"] = spec.args_model.model_json_schema()
+        entries.append(entry)
+    return entries
 
 
 def run_read_tool(ctx: ToolContext, name: str, raw_args: dict[str, Any] | None = None) -> ToolResult:
@@ -85,6 +92,10 @@ def run_read_tool(ctx: ToolContext, name: str, raw_args: dict[str, Any] | None =
         return ToolResult(tool=name, arguments=raw_args, ok=False, error=f"Unknown tool “{name}”. This tool is not available.", summary="Unknown tool")
     try:
         args = spec.args_model.model_validate(raw_args)
+        if getattr(args, "project_name", None) is not None:
+            raise ToolError(
+                f"Unresolved reference field project_name for {name}. Names must be converted to ids by the resolution step before the tool runs."
+            )
         data, summary = spec.handler(ctx, args)
         return ToolResult(
             tool=name,

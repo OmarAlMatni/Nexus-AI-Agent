@@ -73,6 +73,7 @@ const NODE_LABELS: Record<string, string> = {
   classify_intent: "Understanding your request",
   retrieve_context: "Gathering workspace context",
   plan_execution: "Planning the steps",
+  resolve_arguments: "Resolving tool arguments",
   execute_tools: "Executing tools",
   validate_results: "Checking tool results",
   risk_analysis: "Assessing project risk",

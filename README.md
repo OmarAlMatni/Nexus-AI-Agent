@@ -33,7 +33,7 @@ backend/
     agents/       LangGraph graph, state, prompts, LLM client, offline planner, tools, responder
     core/         Settings, security (JWT + bcrypt), errors, logging, rate limit
     database/     Engine/session, seed data
-    evals/        Agent evaluation benchmark (27 scenarios)
+    evals/        Agent evaluation benchmark (31 scenarios; 27 offline, 31 on the LLM path)
     models/       SQLAlchemy models
     schemas/      Pydantic contracts
     services/     Business logic, risk engine, proposals, monitoring, dashboard
@@ -150,11 +150,11 @@ offline logic (`offline_fallback`) and shows a warning.
 ## Tests and evaluation
 
 ```bash
-# Backend test suite (76 tests, needs PostgreSQL and TEST_DATABASE_URL, default: nexus_test on 127.0.0.1:5432)
+# Backend test suite (140 tests, needs PostgreSQL and TEST_DATABASE_URL, default: nexus_test on 127.0.0.1:5432)
 cd backend
 .venv/Scripts/python.exe -m pytest tests -q
 
-# Agent evaluation benchmark (27 scenarios, offline mode; writes docs/EVALUATION.md)
+# Agent evaluation benchmark (27 offline scenarios, 31 in LLM replay mode; writes docs/EVALUATION.md)
 .venv/Scripts/python.exe -m app.evals.run_eval
 
 # Frontend type check and production build
