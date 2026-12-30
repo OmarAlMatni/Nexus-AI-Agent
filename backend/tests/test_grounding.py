@@ -328,7 +328,10 @@ def test_offline_mode_skips_validation_and_keeps_template():
     result = graph_module.final_response(state)
     assert result["mode"] == "offline"
     assert result["grounding"] == "offline"
-    assert result["final_response"] == expected
+    # The deterministic template is kept, plus the basic-mode disclosure note.
+    assert result["final_response"].startswith(expected)
+    assert "**Basic mode note:**" in result["final_response"]
+    assert "Project scope:" in result["final_response"]
 
 
 def test_offline_api_run_records_offline_grounding(client, demo):

@@ -213,6 +213,44 @@ GENERAL_HELP = """I'm Nexus, your project manager assistant. I answer from your 
 I never change data without your approval: task changes appear as proposals with **Approve** and **Reject** buttons."""
 
 
+_PROJECT_SELECTION_REASON = {
+    "named": "named in your request",
+    "conversation": "from this conversation's selected project",
+    "only_project": "the only active project in the workspace",
+    "auto": "auto-selected: the active project with the nearest deadline",
+}
+
+
+def basic_mode_note(state: dict[str, Any]) -> str:
+    """Honest disclosure for answers built without the AI planner (offline or fallback)."""
+    plan = state.get("plan") or {}
+    mode = state.get("mode") or "offline"
+    if mode == "llm" and plan.get("source") == "llm":
+        return ""
+    context = state.get("context") or {}
+    selection = context.get("project_selection") or {}
+    if selection:
+        name = selection.get("name")
+        reason = _PROJECT_SELECTION_REASON.get(str(selection.get("reason") or ""), "selected for this run")
+        scope = f"**{name}** ({reason})" if name else "no project selected (workspace-wide)"
+    else:
+        project = context.get("project") or {}
+        scope = f"**{project.get('name')}** (selection reason not recorded)" if project.get("name") else "no project selected (workspace-wide)"
+    if mode == "offline":
+        intro = "Basic mode was used (no AI planner is configured)."
+    else:
+        intro = "The AI planner was unavailable for at least one step, so basic mode was used for that step."
+    unapplied = plan.get("unapplied_references") or []
+    if unapplied:
+        unapplied_text = "Stated member/project names that could not be applied: " + "; ".join(unapplied) + "."
+    else:
+        unapplied_text = "Stated member/project names not applied: none."
+    return (
+        f"**Basic mode note:** {intro} Project scope: {scope}. {unapplied_text} "
+        "Other qualifiers (priority, status, dates) may not be reflected in basic mode."
+    )
+
+
 def compose_offline_response(state: dict[str, Any]) -> str:
     intent = state.get("intent", "information")
     results = state.get("tool_results", [])

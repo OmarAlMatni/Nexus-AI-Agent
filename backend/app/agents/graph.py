@@ -96,21 +96,27 @@ def retrieve_context(state: AgentState) -> dict[str, Any]:
         members = writes.list_members(ToolContext(db=db, workspace_id=ws_id, user_id=user_id))
         message = state["user_message"].lower()
         resolved: Project | None = None
+        selection_reason = "none"
         # 1) explicit mention in the message
         mentioned = [p for p in projects if p.name.lower() in message or (p.key.lower() in message.split() if len(p.key) >= 3 else False)]
         mentioned.sort(key=lambda p: len(p.name), reverse=True)
         if mentioned:
             resolved = mentioned[0]
+            selection_reason = "named"
         # 2) project already bound to the conversation
         if resolved is None and state.get("project_id"):
             resolved = next((p for p in projects if str(p.id) == state["project_id"]), None)
+            if resolved is not None:
+                selection_reason = "conversation"
         # 3) single active project
         if resolved is None and len(projects) == 1:
             resolved = projects[0]
+            selection_reason = "only_project"
         # 4) default: active project with the nearest deadline (documented in docs/ARCHITECTURE.md)
         if resolved is None and projects:
             candidate_pool = [p for p in projects if p.status in ("active", "on_hold", "planning")] or projects
             resolved = sorted(candidate_pool, key=lambda p: (p.due_date is None, p.due_date or date.max, -p.created_at.timestamp()))[0]
+            selection_reason = "auto"
 
         # long-term memory (workspace scoped)
         memory_rows: list[AgentMemory] = []
@@ -160,6 +166,10 @@ def retrieve_context(state: AgentState) -> dict[str, Any]:
             "members": [{"id": str(u.id), "name": u.full_name, "email": u.email} for u in members],
             "me": me_name,
             "today": clock.today().isoformat(),
+            "project_selection": {
+                "name": resolved.name if resolved is not None else None,
+                "reason": selection_reason,
+            },
         }
         return {
             "context": context,
@@ -178,7 +188,9 @@ def plan_execution(state: AgentState) -> dict[str, Any]:
     mode = state.get("mode", "offline")
     warnings = list(state.get("warnings", []))
     tools, needs_risk = offline.plan_tools(intent, state["user_message"])
-    planned_calls: list[dict[str, Any]] = [{"name": name, "arguments": {}} for name in tools]
+    planned_calls, unapplied = offline.build_planned_calls(
+        tools, state["user_message"], state.get("context") or {}, allow_assignee=intent != "action"
+    )
     source = "offline"
     reason = "Rule-based tool selection."
     if llm.llm_enabled() and mode == "llm":
@@ -200,6 +212,7 @@ def plan_execution(state: AgentState) -> dict[str, Any]:
             chosen = [{"name": entry.name, "arguments": entry.arguments} for entry in decision.tools if entry.name in READ_TOOL_SPECS]
             if intent != "action" or chosen:
                 planned_calls = chosen
+                unapplied = []
             needs_risk = decision.needs_risk_analysis or intent in ("analytical", "report")
             source = "llm"
             reason = "LLM selected tools from the request and context."
@@ -212,17 +225,30 @@ def plan_execution(state: AgentState) -> dict[str, Any]:
     if intent == "report" and "generate_project_report" not in tools:
         planned_calls.append({"name": "generate_project_report", "arguments": {}})
         tools = [call["name"] for call in planned_calls]
+    if source == "llm":
+        fallback_reason = None
+    else:
+        fallback_reason = next((w for w in reversed(warnings) if "AI provider error" in w), None) or "Basic mode: no AI planner is configured."
     plan = {
         "tools": tools,
         "calls": planned_calls,
         "needs_risk_analysis": needs_risk,
         "source": source,
         "reason": reason,
+        "fallback_reason": fallback_reason,
+        "unapplied_references": unapplied if source != "llm" else [],
         "intent_reason": state.get("intent_reason"),
     }
     events = _emit(
         {**state, "events": events},
-        {"type": "plan", "tools": tools, "needs_risk_analysis": needs_risk, "source": source},
+        {
+            "type": "plan",
+            "tools": tools,
+            "calls": planned_calls,
+            "needs_risk_analysis": needs_risk,
+            "source": source,
+            "fallback_reason": fallback_reason,
+        },
     )
     return {"selected_tools": tools, "planned_calls": planned_calls, "plan": plan, "mode": mode, "warnings": warnings, "events": events}
 
@@ -233,8 +259,9 @@ def resolve_arguments(state: AgentState) -> dict[str, Any]:
     plan = dict(state.get("plan") or {})
     calls = list(state.get("planned_calls") or [])
     if not calls:
-        plan["calls"] = []
-        plan["resolution"] = {"status": "ok", "message": "", "unresolved": []}
+        info = {"status": "ok", "message": "", "unresolved": [], "resolved_calls": []}
+        plan["resolution"] = info
+        events = _emit({**state, "events": events}, {"type": "resolution", **info})
         return {"resolved_calls": [], "tool_argument_error": None, "plan": plan, "events": events}
     db = SessionLocal()
     try:
@@ -246,12 +273,15 @@ def resolve_arguments(state: AgentState) -> dict[str, Any]:
         )
     finally:
         db.close()
-    plan["calls"] = result.calls if result.ok else calls
-    plan["resolution"] = {
+    # plan.calls stays exactly as the planner emitted it (pre-resolution).
+    info = {
         "status": "ok" if result.ok else "error",
         "message": result.message,
         "unresolved": list(result.unresolved),
+        "resolved_calls": result.calls if result.ok else [],
     }
+    plan["resolution"] = info
+    events = _emit({**state, "events": events}, {"type": "resolution", **info})
     if not result.ok:
         return {"resolved_calls": [], "tool_argument_error": result.message, "plan": plan, "events": events}
     return {"resolved_calls": result.calls, "tool_argument_error": None, "plan": plan, "events": events}
@@ -403,16 +433,21 @@ def _match_member_name(candidate: str | None, members: list[dict[str, Any]] | No
 
 
 def _assignee_from_message(message: str | None, members: list[dict[str, Any]] | None) -> str | None:
-    """Find an assignee named in the request (for example 'assign to Sam')."""
+    """Find an assignee named in the request (for example 'assign to Sam').
+
+    A stated name that matches no member is returned verbatim so the action path
+    reports it honestly instead of silently dropping the assignee.
+    """
     match = ASSIGN_TO_RE.search(message or "")
     if not match:
         return None
     words = match.group(1).split()
     for size in (min(2, len(words)), 1):
-        resolved = _match_member_name(" ".join(words[:size]), members)
+        candidate = " ".join(words[:size])
+        resolved = _match_member_name(candidate, members)
         if resolved:
             return resolved
-    return None
+    return " ".join(words[: min(2, len(words))]).strip(" .,;:!?'\"") or None
 
 
 def _resolve_assignee_name(
@@ -722,6 +757,9 @@ def final_response(state: AgentState) -> dict[str, Any]:
         }
 
     def finish_offline(text: str) -> dict[str, Any]:
+        note = responder.basic_mode_note({**state, "mode": mode})
+        if note:
+            text = f"{text.rstrip()}\n\n{note}"
         return finish(text, grounding.GROUNDING_OFFLINE)
 
     if approval and approval.get("decision") in ("expired", "rejected", "stale", "failed", "executed"):
@@ -772,6 +810,9 @@ def final_response(state: AgentState) -> dict[str, Any]:
             events = _emit({**working, "events": events}, {"type": "warning", "message": warnings[-1]})
 
     grounding_status, text = grounding.finalize_offline_response(state)
+    note = responder.basic_mode_note({**state, "mode": mode})
+    if note:
+        text = f"{text.rstrip()}\n\n{note}"
     return finish(text, grounding_status)
 
 

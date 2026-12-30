@@ -37,6 +37,16 @@ def test_get_overdue_and_blocked_tasks(demo, db):
     assert blocked.data["blocked_tasks"][0]["title"] == "Launch pricing test"
     assert blocked.data["blocked_tasks"][0]["blocked_by"][0]["title"] == "Finalize hero copy"
 
+    # Assignee filters are applied in the query, workspace-scoped.
+    sam_overdue = run_read_tool(ctx, "get_overdue_tasks", {"assignee_id": demo["sam"]["user_id"]})
+    assert sam_overdue.ok and [t["title"] for t in sam_overdue.data["overdue_tasks"]] == ["Migrate blog content"]
+    alex_overdue = run_read_tool(ctx, "get_overdue_tasks", {"assignee_id": demo["alex"]["user_id"]})
+    assert alex_overdue.ok and [t["title"] for t in alex_overdue.data["overdue_tasks"]] == ["Fix checkout on mobile"]
+    alex_blocked = run_read_tool(ctx, "get_blocked_tasks", {"assignee_id": demo["alex"]["user_id"]})
+    assert alex_blocked.ok and [t["title"] for t in alex_blocked.data["blocked_tasks"]] == ["Launch pricing test"]
+    sam_blocked = run_read_tool(ctx, "get_blocked_tasks", {"assignee_id": demo["sam"]["user_id"]})
+    assert sam_blocked.ok and sam_blocked.data["blocked_tasks"] == []
+
 
 def test_get_team_workload_and_deadlines(demo, db):
     ctx = _ctx(demo, db)

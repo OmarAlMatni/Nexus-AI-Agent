@@ -16,20 +16,33 @@ class _Structured:
         if self.schema is schemas.IntentDecision:
             return schemas.IntentDecision(intent=self.model.intent, reasoning="fake intent")
         if self.schema is schemas.ExecutionPlan:
+            if self.model.plan_error:
+                raise RuntimeError(self.model.plan_error)
             return schemas.ExecutionPlan(tools=self.model.plan_tools, needs_risk_analysis=self.model.needs_risk)
         if self.schema is schemas.ActionPlan:
-            return schemas.ActionPlan(actions=[])
+            return schemas.ActionPlan(actions=self.model.actions or [])
         raise AssertionError(f"Unexpected schema {self.schema}")
 
 
 class FakeModel:
     """Minimal chat model that implements the llm.py seam without an API key."""
 
-    def __init__(self, plan_tools, *, intent="information", needs_risk=False, answer="**Filtered tasks.** Here is the data."):
+    def __init__(
+        self,
+        plan_tools,
+        *,
+        intent="information",
+        needs_risk=False,
+        answer="**Filtered tasks.** Here is the data.",
+        actions=None,
+        plan_error=None,
+    ):
         self.plan_tools = plan_tools
         self.intent = intent
         self.needs_risk = needs_risk
         self.answer = answer
+        self.actions = actions
+        self.plan_error = plan_error
 
     def with_structured_output(self, schema):
         return _Structured(self, schema)
@@ -84,6 +97,21 @@ def test_filtered_plan_passes_resolved_ids_to_tool(client, demo, fake_model):
     tasks = run["tool_results"][0]["data"]["tasks"]
     assert {t["title"] for t in tasks} == {"Fix checkout on mobile", "Design pricing page"}
     assert all(t["assignee_id"] == demo["alex"]["user_id"] for t in tasks)
+    # Pre-resolution plan is kept exactly as planned; resolution is stored separately.
+    assert run["plan"]["source"] == "llm"
+    assert run["plan"]["fallback_reason"] is None
+    assert run["plan"]["calls"] == [
+        {
+            "name": "get_project_tasks",
+            "arguments": {"project_name": "Website Redesign", "assignee_name": "Alex", "status": "in_progress"},
+        }
+    ]
+    resolution = run["plan"]["resolution"]
+    assert resolution["resolved_calls"][0]["arguments"]["project_id"] == demo["project"]["id"]
+    assert resolution["resolved_calls"][0]["arguments"]["assignee_id"] == demo["alex"]["user_id"]
+    resolution_events = [e for e in events if e.get("type") == "resolution"]
+    assert resolution_events and resolution_events[-1]["status"] == "ok"
+    assert resolution_events[-1]["resolved_calls"][0]["arguments"]["assignee_id"] == demo["alex"]["user_id"]
 
 
 # ------------------------------------------------------------------ (b) unknown project name
@@ -251,7 +279,186 @@ def test_offline_names_only_plan_still_works(client, demo):
     run = _run(client, demo["headers"], done["run_id"])
     assert run["mode"] == "offline"
     assert run["plan"]["tools"] == ["get_overdue_tasks"]
+    assert run["plan"]["fallback_reason"]
     assert run["plan"]["resolution"]["status"] == "ok"
     assert run["tool_calls"][0]["tool"] == "get_overdue_tasks"
     assert run["tool_calls"][0]["ok"] is True
     assert run["tool_results"][0]["ok"] is True
+
+
+# ------------------------------------------------------------------ assignee filters on overdue/blocked tools
+def test_assignee_filter_resolves_and_filters_overdue_tasks(client, demo, fake_model):
+    fake_model(
+        FakeModel(
+            [
+                {
+                    "name": "get_overdue_tasks",
+                    "arguments": {"project_name": "Website Redesign", "assignee_name": "Sam Chen"},
+                }
+            ]
+        )
+    )
+    events = chat(client, demo["headers"], "Show me Sam Chen's overdue tasks in Website Redesign.")
+    done = done_event(events)
+    assert done["status"] == "completed"
+    run = _run(client, demo["headers"], done["run_id"])
+    call = run["tool_calls"][0]
+    assert call["tool"] == "get_overdue_tasks"
+    assert call["arguments"]["project_id"] == demo["project"]["id"]
+    assert call["arguments"]["assignee_id"] == demo["sam"]["user_id"]
+    titles = {t["title"] for t in run["tool_results"][0]["data"]["overdue_tasks"]}
+    assert titles == {"Migrate blog content"}
+    assert "Fix checkout on mobile" not in titles
+
+
+def test_assignee_filter_resolves_and_filters_blocked_tasks(client, demo, fake_model):
+    fake_model(
+        FakeModel(
+            [
+                {
+                    "name": "get_blocked_tasks",
+                    "arguments": {"project_name": "Website Redesign", "assignee_name": "Alex Rivera"},
+                }
+            ]
+        )
+    )
+    events = chat(client, demo["headers"], "Show Alex Rivera's blocked tasks in Website Redesign.")
+    done = done_event(events)
+    assert done["status"] == "completed"
+    run = _run(client, demo["headers"], done["run_id"])
+    call = run["tool_calls"][0]
+    assert call["tool"] == "get_blocked_tasks"
+    assert call["arguments"]["project_id"] == demo["project"]["id"]
+    assert call["arguments"]["assignee_id"] == demo["alex"]["user_id"]
+    titles = {t["title"] for t in run["tool_results"][0]["data"]["blocked_tasks"]}
+    assert titles == {"Launch pricing test"}
+
+    fake_model(
+        FakeModel(
+            [
+                {
+                    "name": "get_blocked_tasks",
+                    "arguments": {"project_name": "Website Redesign", "assignee_name": "Sam Chen"},
+                }
+            ]
+        )
+    )
+    events = chat(client, demo["headers"], "Show Sam Chen's blocked tasks in Website Redesign.")
+    done = done_event(events)
+    run = _run(client, demo["headers"], done["run_id"])
+    assert run["tool_calls"][0]["arguments"]["assignee_id"] == demo["sam"]["user_id"]
+    assert run["tool_results"][0]["data"]["blocked_tasks"] == []
+
+
+# ------------------------------------------------------------------ fallback / offline honesty
+def test_planner_provider_error_falls_back_honestly_with_named_filters(client, demo, fake_model):
+    fake_model(FakeModel([], plan_error="provider unavailable"))
+    events = chat(client, demo["headers"], "Show me Sam Chen's overdue tasks in Website Redesign.")
+    done = done_event(events)
+    assert done["status"] == "completed"
+    text = done["text"]
+    run = _run(client, demo["headers"], done["run_id"])
+    assert run["mode"] == "offline_fallback"
+    plan = run["plan"]
+    assert plan["source"] == "offline"
+    assert plan["fallback_reason"] and "AI provider error during planning" in plan["fallback_reason"]
+    assert plan["calls"] == [
+        {"name": "get_overdue_tasks", "arguments": {"project_name": "Website Redesign", "assignee_name": "Sam Chen"}}
+    ]
+    assert plan["resolution"]["status"] == "ok"
+    resolved = plan["resolution"]["resolved_calls"][0]["arguments"]
+    assert resolved["project_id"] == demo["project"]["id"]
+    assert resolved["assignee_id"] == demo["sam"]["user_id"]
+    call = run["tool_calls"][0]
+    assert call["arguments"]["project_id"] == demo["project"]["id"]
+    assert call["arguments"]["assignee_id"] == demo["sam"]["user_id"]
+    titles = {t["title"] for t in run["tool_results"][0]["data"]["overdue_tasks"]}
+    assert titles == {"Migrate blog content"}
+    assert "Fix checkout on mobile" not in text
+    low = text.lower()
+    assert "basic mode note" in low
+    assert "ai planner was unavailable" in low
+    assert "website redesign" in low and "named in your request" in low
+    assert "not applied: none" in low
+    assert "other qualifiers" in low
+
+
+def test_offline_basic_mode_names_auto_selected_scope_and_unapplied_names(client, demo):
+    from tests.conftest import day
+
+    r = client.post(
+        "/api/projects",
+        headers=demo["headers"],
+        json={"name": "Second Project", "key": "SEC", "description": "Earlier deadline", "priority": "medium", "due_date": day(1).isoformat()},
+    )
+    assert r.status_code == 201, r.text
+    events = chat(client, demo["headers"], "Show me Sam Chen's overdue tasks for Ghost Launch.")
+    done = done_event(events)
+    assert done["status"] == "completed"
+    low = done["text"].lower()
+    assert "basic mode was used" in low
+    assert "second project" in low and "auto-selected" in low
+    assert "ghost launch" in low and "not found in this workspace" in low
+    run = _run(client, demo["headers"], done["run_id"])
+    assert run["mode"] == "offline"
+    assert run["plan"]["unapplied_references"]
+    assert any("Ghost Launch" in item for item in run["plan"]["unapplied_references"])
+
+
+# ------------------------------------------------------------------ action-path assignee honesty
+def test_action_unknown_assignee_reports_honestly_without_proposal(client, demo, fake_model):
+    fake_model(
+        FakeModel(
+            [],
+            intent="action",
+            actions=[
+                schemas.ActionItem(
+                    tool_name="create_task",
+                    project_name="Website Redesign",
+                    title="clean up old tickets",
+                    assignee_name="Nobody Here",
+                    explanation="requested",
+                )
+            ],
+        )
+    )
+    events = chat(client, demo["headers"], "Create a task to clean up old tickets and assign it to Nobody Here.")
+    done = done_event(events)
+    assert done["status"] == "completed"
+    assert "could not prepare" in done["text"]
+    assert "Nobody Here" in done["text"]
+    assert "Alex Rivera" in done["text"]
+    assert "No workspace member" in done["text"]
+    run = _run(client, demo["headers"], done["run_id"])
+    proposals = client.get("/api/ai/proposals", headers=demo["headers"], params={"conversation_id": run["conversation_id"]}).json()
+    assert proposals == []
+    assert not [e for e in events if e.get("type") == "proposal"]
+
+
+def test_action_ambiguous_assignee_lists_candidates_without_proposal(client, demo, fake_model):
+    add_member(client, demo["headers"], demo["owner"], "sam.taylor@test.dev", "Sam Taylor")
+    fake_model(
+        FakeModel(
+            [],
+            intent="action",
+            actions=[
+                schemas.ActionItem(
+                    tool_name="create_task",
+                    project_name="Website Redesign",
+                    title="clean up old tickets",
+                    assignee_name="Sam",
+                    explanation="requested",
+                )
+            ],
+        )
+    )
+    events = chat(client, demo["headers"], "Create a task to clean up old tickets and assign it to Sam.")
+    done = done_event(events)
+    assert done["status"] == "completed"
+    assert "could not prepare" in done["text"]
+    assert "Sam Chen" in done["text"] and "Sam Taylor" in done["text"]
+    assert "More than one member matches" in done["text"]
+    run = _run(client, demo["headers"], done["run_id"])
+    proposals = client.get("/api/ai/proposals", headers=demo["headers"], params={"conversation_id": run["conversation_id"]}).json()
+    assert proposals == []
+    assert not [e for e in events if e.get("type") == "proposal"]

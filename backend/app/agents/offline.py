@@ -44,6 +44,15 @@ DUE_RE = re.compile(
 PRIORITY_RE = re.compile(r"\b(low|medium|high|urgent)\s*priority\b|\bpriority\s*(?:to|is|:|=)?\s*(low|medium|high|urgent)\b", re.I)
 ASSIGN_RE = re.compile(r"\b(?:assign(?:ed)?\s+(?:it\s+|this\s+|the task\s+|task\s+)?to|assignee\s*(?:is|:)\s*|assigned\s+to)\s+@?([A-Za-z][\w.'-]*(?:\s+[A-Z][\w.'-]*)?)")
 PROJECT_PHRASE_RE = re.compile(r"\b(?:in|for)\s+(?:the\s+)?project\s+[\"“']?([A-Za-z][\w\s-]*?)[\"”']?(?:[,.;!?]|$|\s+(?:due|assign|priority|by|with)\b)", re.I)
+NAMED_PROJECT_RE = re.compile(
+    r"\b(?:in|for)\s+(?:the\s+)?([A-Z][\w-]*(?:\s+[A-Z][\w-]*){0,4})(?=\s+project\b|\s*[.?!,;]|\s*$)"
+)
+ME_ASSIGNEE_RE = re.compile(r"\b(?:assign(?:ed)?\s+to\s+me|(?:my)\s+(?:overdue|blocked|open|assigned)\s+tasks?)\b", re.I)
+POSSESSIVE_NAME_RE = re.compile(r"\b([A-Z][a-z]+(?:\s+[A-Z][a-z]+)?)'s\b")
+POSSESSIVE_STOPWORDS = {
+    "today", "tomorrow", "yesterday", "project", "team", "week", "month",
+    "this", "that", "it", "here", "there", "my", "our", "your",
+}
 
 
 # ------------------------------------------------------------------ intent + plan
@@ -117,6 +126,137 @@ def plan_tools(intent: str, message: str) -> tuple[list[str], bool]:
     if not has_specific:
         add("get_project_status")
     return tools, False
+
+
+def _word_present(name: str, lowered_message: str) -> bool:
+    return re.search(r"(?<!\w)" + re.escape(name.casefold()) + r"(?!\w)", lowered_message) is not None
+
+
+def _extract_reference_filters(message: str, context: dict[str, Any]) -> tuple[dict[str, str], list[str]]:
+    """Deterministically extract unique project/member names from the message (casefold).
+
+    Returns (applied_reference_names, unapplied_disclosures). Only names that match
+    exactly one workspace project/member are applied. Ambiguous or unknown stated names
+    are never guessed: they are returned as explicit disclosure strings.
+    """
+    lowered = message.casefold()
+    projects = context.get("projects") or []
+    members = context.get("members") or []
+    project_names = [str(p.get("name") or "").strip() for p in projects if p.get("name")]
+    member_names = [str(m.get("name") or "").strip() for m in members if m.get("name")]
+    applied: dict[str, str] = {}
+    unapplied: list[str] = []
+
+    project_matches: list[str] = []
+    for project in projects:
+        name = str(project.get("name") or "").strip()
+        key = str(project.get("key") or "").strip()
+        hit = bool(name) and _word_present(name, lowered)
+        if not hit and key and len(key) >= 3:
+            hit = _word_present(key, lowered)
+        if hit and name and name not in project_matches:
+            project_matches.append(name)
+    if len(project_matches) == 1:
+        applied["project_name"] = project_matches[0]
+    elif len(project_matches) > 1:
+        unapplied.append("project (“" + "” / “".join(project_matches) + "”): more than one workspace project name appears in the request")
+
+    known_projects = {name.casefold() for name in project_names}
+    stated_project_phrases: list[str] = []
+    for pattern in (PROJECT_PHRASE_RE, NAMED_PROJECT_RE):
+        for match in pattern.finditer(message):
+            raw = " ".join(match.group(1).split()).strip(" .")
+            if raw and raw not in stated_project_phrases:
+                stated_project_phrases.append(raw)
+    for raw in stated_project_phrases:
+        folded = raw.casefold()
+        if folded in known_projects or any(folded == name.casefold() for name in project_matches):
+            continue
+        unapplied.append(f"project “{raw}” (not found in this workspace)")
+
+    member_matches: list[str] = []
+    first_hits: dict[str, list[str]] = {}
+    for name in member_names:
+        if _word_present(name, lowered):
+            if name not in member_matches:
+                member_matches.append(name)
+            continue
+        first = name.split()[0]
+        if len(first) >= 3 and re.search(r"(?<!\w)" + re.escape(first.casefold()) + r"(?:'s)?(?!\w)", lowered):
+            first_hits.setdefault(first.casefold(), []).append(name)
+    for first, full_names in first_hits.items():
+        if len(full_names) == 1:
+            if full_names[0] not in member_matches:
+                member_matches.append(full_names[0])
+        else:
+            unapplied.append("member “" + first + "” (ambiguous: " + ", ".join(full_names) + ")")
+
+    if len(member_matches) == 1:
+        applied["assignee_name"] = member_matches[0]
+    elif len(member_matches) > 1:
+        unapplied.append("member (“" + "” / “".join(member_matches) + "”): more than one workspace member name appears in the request")
+    elif ME_ASSIGNEE_RE.search(message):
+        applied["assignee_name"] = "me"
+
+    known_members = {name.casefold() for name in member_names}
+    known_firsts = {name.split()[0].casefold(): name for name in member_names}
+    for match in ASSIGN_RE.finditer(message):
+        raw = match.group(1).strip(" .,;:!?'\"`")
+        folded = raw.casefold()
+        if not raw or folded in ("me", "myself"):
+            continue
+        if folded in known_members or any(name.casefold().startswith(folded) for name in member_names):
+            continue
+        unapplied.append(f"member “{raw}” (not found in this workspace)")
+    for match in POSSESSIVE_NAME_RE.finditer(message):
+        raw = match.group(1).strip()
+        folded = raw.casefold()
+        if folded in POSSESSIVE_STOPWORDS or folded in known_projects or folded in known_members:
+            continue
+        if folded in known_firsts or folded.split()[0] in known_firsts:
+            continue
+        if any(name.casefold().startswith(folded) or folded.startswith(name.casefold()) for name in member_names):
+            continue
+        # A name already reported as an unapplied workspace reference is not repeated.
+        if any(raw in item for item in unapplied):
+            continue
+        unapplied.append(f"member “{raw}” (not found in this workspace)")
+    return applied, unapplied
+
+
+def build_planned_calls(
+    tools: list[str], message: str, context: dict[str, Any], *, allow_assignee: bool = True
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Build offline planned calls with filter arguments the chosen tools support.
+
+    Returns (planned_calls, unapplied_disclosures). Stated names that a chosen tool
+    cannot accept are disclosed instead of silently ignored. On the action path the
+    stated assignee is the new value for the change, not a read filter, so
+    allow_assignee=False keeps it out of the task lookup tool.
+    """
+    references, unapplied = _extract_reference_filters(message, context)
+    if not allow_assignee:
+        references.pop("assignee_name", None)
+    planned: list[dict[str, Any]] = []
+    used_project = False
+    used_assignee = False
+    for name in tools:
+        spec = READ_TOOL_SPECS.get(name)
+        fields = spec.args_model.model_fields if spec else {}
+        arguments: dict[str, Any] = {}
+        if "project_name" in references and "project_name" in fields:
+            arguments["project_name"] = references["project_name"]
+            used_project = True
+        if "assignee_name" in references and "assignee_name" in fields:
+            arguments["assignee_name"] = references["assignee_name"]
+            used_assignee = True
+        planned.append({"name": name, "arguments": arguments})
+    if "project_name" in references and not used_project:
+        unapplied.append(f"project “{references['project_name']}” (the selected tools do not accept a project filter)")
+    if "assignee_name" in references and not used_assignee:
+        label = "you" if references["assignee_name"] == "me" else references["assignee_name"]
+        unapplied.append(f"member “{label}” (the selected tool does not support an assignee filter in basic mode)")
+    return planned, unapplied
 
 
 # ------------------------------------------------------------------ date parsing

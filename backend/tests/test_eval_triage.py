@@ -66,10 +66,10 @@ def test_first_name_assignee_resolves_to_member_full_name():
     assert graph._resolve_assignee_name(
         None, "Quinn Owner", False, members, "Add a task to update the guide and assign to Sam."
     ) == "Sam Chen"
-    # Full names and unknown or ambiguous names stay as given.
+    # Full names and unknown or ambiguous names stay as given (never dropped silently).
     assert graph._resolve_assignee_name("Sam Chen", "Quinn Owner", False, members) == "Sam Chen"
     assert graph._resolve_assignee_name("Nobody Here", "Quinn Owner", False, members) == "Nobody Here"
-    assert graph._resolve_assignee_name(None, "Quinn Owner", False, members, "Assign to Nobody Here.") is None
+    assert graph._resolve_assignee_name(None, "Quinn Owner", False, members, "Assign to Nobody Here.") == "Nobody Here"
     ambiguous = members + [{"name": "Sam Taylor"}]
     assert graph._resolve_assignee_name("Sam", "Quinn Owner", False, ambiguous) == "Sam"
 
@@ -102,7 +102,7 @@ def test_cassette_recording_date_is_inferred_and_recorded_on_wins(tmp_path):
 def test_checked_in_cassettes_have_one_recording_date():
     cassette_dir = Path(__file__).resolve().parents[1] / "evals" / "cassettes"
     documents = [json.loads(path.read_text(encoding="utf-8")) for path in sorted(cassette_dir.glob("eval-*.json"))]
-    assert len(documents) == 31
+    assert len(documents) == 32
     dates = {document.get("recorded_on") for document in documents}
     assert None not in dates and len(dates) == 1
     assert replay_date.recording_date(cassette_dir) == date.fromisoformat(next(iter(dates)))

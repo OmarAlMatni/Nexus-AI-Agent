@@ -49,7 +49,7 @@ def _task_dict(t: Task, project: Project | None = None) -> dict[str, Any]:
     }
 
 
-def _tasks_with_relations(ctx: ToolContext, *, project_id: uuid.UUID | None):
+def _tasks_with_relations(ctx: ToolContext, *, project_id: uuid.UUID | None, assignee_id: uuid.UUID | None = None):
     from sqlalchemy.orm import selectinload
 
     stmt = (
@@ -60,7 +60,15 @@ def _tasks_with_relations(ctx: ToolContext, *, project_id: uuid.UUID | None):
     )
     if project_id is not None:
         stmt = stmt.where(Task.project_id == project_id)
+    if assignee_id is not None:
+        stmt = stmt.where(Task.assignee_id == assignee_id)
     return ctx.db.execute(stmt).unique().all()
+
+
+def _assignee_name_matches(task: Task, assignee_name: str | None) -> bool:
+    if not assignee_name:
+        return True
+    return bool(task.assignee and assignee_name.lower() in task.assignee.full_name.lower())
 
 
 # ---------------------------------------------------------------- get_project_status
@@ -147,6 +155,8 @@ def get_project_tasks(ctx: ToolContext, args: ProjectTasksArgs):
 class OverdueTasksArgs(_Args):
     project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
     project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
+    assignee_name: str | None = Field(default=None, max_length=120, description="Member name (or 'me') to filter by. Resolved to a workspace member id by the backend.")
+    assignee_id: uuid.UUID | None = Field(default=None, description="Internal member id filter. Prefer assignee_name.")
     limit: int = Field(default=25, ge=1, le=100)
 
 
@@ -155,11 +165,14 @@ def get_overdue_tasks(ctx: ToolContext, args: OverdueTasksArgs):
     if pid is not None:
         _project(ctx, pid)
     today = clock.today()
-    rows = _tasks_with_relations(ctx, project_id=pid)
+    rows = _tasks_with_relations(ctx, project_id=pid, assignee_id=args.assignee_id)
     items = [
         _task_dict(task, proj)
         for task, proj in rows
-        if task.status != "done" and task.due_date is not None and task.due_date < today
+        if task.status != "done"
+        and task.due_date is not None
+        and task.due_date < today
+        and _assignee_name_matches(task, args.assignee_name)
     ]
     items.sort(key=lambda x: x["days_overdue"], reverse=True)
     items = items[: args.limit]
@@ -174,6 +187,8 @@ def get_overdue_tasks(ctx: ToolContext, args: OverdueTasksArgs):
 class BlockedTasksArgs(_Args):
     project_id: uuid.UUID | None = Field(default=None, description="Internal project id. Prefer project_name.")
     project_name: str | None = Field(default=None, max_length=200, description="Project name or key. The backend resolves it to a project id inside the workspace.")
+    assignee_name: str | None = Field(default=None, max_length=120, description="Member name (or 'me') to filter by. Resolved to a workspace member id by the backend.")
+    assignee_id: uuid.UUID | None = Field(default=None, description="Internal member id filter. Prefer assignee_name.")
     limit: int = Field(default=25, ge=1, le=100)
 
 
@@ -181,10 +196,10 @@ def get_blocked_tasks(ctx: ToolContext, args: BlockedTasksArgs):
     pid = resolve_project_id(ctx, args.project_id)
     if pid is not None:
         _project(ctx, pid)
-    rows = _tasks_with_relations(ctx, project_id=pid)
+    rows = _tasks_with_relations(ctx, project_id=pid, assignee_id=args.assignee_id)
     items = []
     for task, proj in rows:
-        if task.status == "done":
+        if task.status == "done" or not _assignee_name_matches(task, args.assignee_name):
             continue
         blocking = [d.depends_on for d in task.dependencies if d.depends_on and d.depends_on.status != "done"]
         if not blocking:

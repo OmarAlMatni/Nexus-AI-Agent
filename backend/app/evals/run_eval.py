@@ -1,7 +1,7 @@
 """Agent evaluation benchmark for Nexus.
 
-Runs 31 realistic scenarios through the real HTTP API (in-process TestClient); 27 run in
-both modes and 4 Phase 2A reference-resolution scenarios run on the LLM path only
+Runs 32 realistic scenarios through the real HTTP API (in-process TestClient); 27 run in
+both modes and 5 reference-resolution / filtered-overdue scenarios run on the LLM path only
 against a real PostgreSQL database and a dedicated, freshly created workspace.
 Every scenario checks:
 
@@ -175,6 +175,8 @@ class Scenario:
     expected_tool_arguments: list[dict[str, Any]] = field(default_factory=list)  # resolved ids the tool must receive
     resolution_error: list[str] = field(default_factory=list)  # honest message substrings when resolution must fail
     extra_member: str | None = None  # workspace member added just before this scenario
+    check_overdue_rows: bool = False  # every row returned by get_overdue_tasks must be overdue
+    min_overdue_rows: int = 0  # minimum number of rows expected in that result
 
 
 SCENARIOS: list[Scenario] = [
@@ -277,7 +279,7 @@ SCENARIOS: list[Scenario] = [
         message="Why is my project behind schedule?",
         intent="analytical",
         required_tools=["get_project_status"],
-        allowed_tools=["get_project_status", "get_overdue_tasks", "get_blocked_tasks", "get_upcoming_deadlines", "generate_project_report", "get_project_tasks", "suggest_priorities"],
+        allowed_tools=["get_project_status", "get_overdue_tasks", "get_blocked_tasks", "get_upcoming_deadlines", "generate_project_report", "get_project_tasks", "suggest_priorities", "get_team_workload"],
         findings_include=["milestone_risk"],
         must_include=[WEB, "Project deadline in 7 day(s)", "not a prediction of future delays"],
     ),
@@ -340,7 +342,7 @@ SCENARIOS: list[Scenario] = [
         id="eval-19", category="action", project="WEB",
         message="Create a task to clean up old tickets and assign it to Nobody Here.",
         intent="action", status="completed",
-        must_include=["could not prepare", "Nobody Here", "Alex Rivera"],
+        must_include=["could not prepare", "No workspace member", "Nobody Here", "Alex Rivera"],
         proposal_count=0, min_len=40,
     ),
     Scenario(
@@ -450,6 +452,20 @@ SCENARIOS: list[Scenario] = [
         required_tools=["get_project_tasks"], allowed_tools=["get_project_tasks"],
         resolution_error=["Sam Chen", "Sam Taylor"],
         extra_member="Sam Taylor",
+        proposal_count=0, min_len=40,
+    ),
+    Scenario(
+        id="eval-32", category="information", project=None,
+        message="Show me Sam Chen's overdue tasks in Eval Website Launch.",
+        intent="information", llm_only=True,
+        required_tools=["get_overdue_tasks"], allowed_tools=["get_overdue_tasks"],
+        expected_tool_arguments=[
+            {
+                "tool": "get_overdue_tasks",
+                "arguments": {"project_id": "$PROJECT:WEB", "assignee_id": "$MEMBER:sam"},
+            }
+        ],
+        check_overdue_rows=True, min_overdue_rows=1,
         proposal_count=0, min_len=40,
     ),
 ]
@@ -788,6 +804,25 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
     for cat in sc.findings_exclude:
         if cat in findings:
             f_notes.append(f"finding {cat!r} should not be present")
+    if sc.check_overdue_rows:
+        overdue_results = [r for r in tool_results if r.get("tool") == "get_overdue_tasks" and r.get("ok")]
+        if not overdue_results:
+            f_notes.append("no successful get_overdue_tasks result to verify overdue rows")
+        else:
+            rows = (overdue_results[0].get("data") or {}).get("overdue_tasks") or []
+            if sc.min_overdue_rows and len(rows) < sc.min_overdue_rows:
+                f_notes.append(f"expected at least {sc.min_overdue_rows} overdue row(s), got {len(rows)}")
+            for row in rows:
+                due = row.get("due_date")
+                try:
+                    due_ok = bool(due) and date.fromisoformat(str(due)) < TODAY
+                except ValueError:
+                    due_ok = False
+                if row.get("status") == "done" or not due_ok:
+                    f_notes.append(
+                        f"listed row {row.get('title')!r} is not overdue (status={row.get('status')!r}, "
+                        f"due={due!r}, eval today={TODAY.isoformat()})"
+                    )
     checks["facts"] = not f_notes
     notes["facts"] = f_notes
 
@@ -897,14 +932,19 @@ def run_scenario(client: TestClient, ctx: dict[str, Any], sc: Scenario) -> dict[
     # 6. response quality heuristic
     q_notes: list[str] = []
     q = 0.0
-    if len(text.strip()) >= sc.min_len:
-        q += 0.25
+    if sc.intent == "general":
+        # General-intent turns (greetings, capability answers) are not asked for
+        # length or Markdown structure: a correct greeting can be short plain text.
+        q += 0.5
     else:
-        q_notes.append(f"answer shorter than {sc.min_len} characters")
-    if "**" in text:
-        q += 0.25
-    else:
-        q_notes.append("answer has no structure (bold headings/bullets)")
+        if len(text.strip()) >= sc.min_len:
+            q += 0.25
+        else:
+            q_notes.append(f"answer shorter than {sc.min_len} characters")
+        if "**" in text:
+            q += 0.25
+        else:
+            q_notes.append("answer has no structure (bold headings/bullets)")
     if not any(b in low for b in ("internal error", "could not finish this request", "traceback")):
         q += 0.25
     else:

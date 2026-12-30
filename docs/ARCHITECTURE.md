@@ -163,11 +163,15 @@ START -> classify_intent -> retrieve_context -> plan_execution -> resolve_argume
   `{name, arguments}`; a legacy plain name string is normalized to `arguments: {}`.
   Unknown or write tool names are dropped (plan salvage), but an invalid argument set
   is never silently defaulted: it fails honestly in `resolve_arguments`. The planner
-  prompt includes each read tool's argument schema. `execute_tools` runs the listed
-  tools in a fixed order and the graph does not re-plan or retry. Only the eight read
-  tools are offered to the planner; `create_task` and `update_task` go to
-  `propose_actions`. This is a deliberate tradeoff: predictable order and bounded
-  LLM cost (one call per node), but no adaptive tool calling.
+  prompt includes each read tool's argument schema and the rule that "overdue" means
+  due before today and not done (use `get_overdue_tasks`, not `status=todo`).
+  `execute_tools` runs the listed tools in a fixed order and the graph does not
+  re-plan or retry. Only the eight read tools are offered to the planner;
+  `create_task` and `update_task` go to `propose_actions`. This is a deliberate
+  tradeoff: predictable order and bounded LLM cost (one call per node), but no
+  adaptive tool calling. The plan object stores the **pre-resolution** `calls`
+  exactly as the planner produced them, plus a separate `fallback_reason` when the
+  basic planner was used; `resolve_arguments` never overwrites `calls`.
 * `resolve_arguments`: code-side resolution before any tool runs. The model may
   choose filters, never scope. `workspace_id` and `user_id` always come from the
   authenticated session; any model-supplied scope field is stripped and ignored, and
@@ -179,11 +183,12 @@ START -> classify_intent -> retrieve_context -> plan_execution -> resolve_argume
   status `completed` and an honest message that names what could not be resolved,
   listing candidates when the name is ambiguous. Nothing pauses. Resolved arguments
   are validated against each read tool's Pydantic argument model before execution.
-  The outcome is stored on `agent_runs.plan.resolution`.
+  The outcome is stored separately on `agent_runs.plan.resolution` (status, message,
+  unresolved, and `resolved_calls`), also emitted as a `resolution` event. The
+  pre-resolution `plan.calls` is preserved for diagnosis.
 * `execute_tools`: runs read tools with the validated, resolved arguments and records
-  each call + result in state and DB. Offline mode still plans by tool name only;
-  those calls normalize to empty arguments and keep the default behavior. Action
-  requests are routed to the proposal path, not executed here.
+  each call + result in state and DB. Action requests are routed to the proposal
+  path, not executed here.
 * `validate_results`: checks only the tool envelope: each result must have `ok` true,
   and the node records tools whose `data` is empty. It does not re-check result schemas
   or verify content facts. Argument validation and output shapes are enforced inside
@@ -284,6 +289,32 @@ fails at runtime, the run falls back to the same rule-based logic, is recorded a
 `offline_fallback`, and the UI shows a warning. Offline runs are flagged in
 `agent_runs.mode` and in the UI, so they are never presented as LLM output.
 
+### Every-path honesty (Phase 2A-2)
+
+The rule is: never guess silently on ANY path (`llm`, `offline_fallback`, `offline`,
+`action`). A default is allowed; a silent default is not.
+
+* **Offline/basic planner:** deterministically extracts unique project and member
+  names (casefold) from the message and passes them as `project_name` /
+  `assignee_name` only when the chosen tool's schema supports that filter. Every
+  basic-mode answer ends with a **Basic mode note** that states: the AI planner was
+  unavailable or basic mode was used; the project scope used and whether it was
+  named, taken from the conversation, the only project, or auto-selected (the active
+  project with the nearest deadline); any stated member/project name that could not
+  be applied (unknown, ambiguous or unsupported by the chosen tool); and that other
+  qualifiers (priority, status, dates) may not be reflected.
+* **Action path:** `ACTION_SYSTEM` requires the model to copy every stated assignee
+  name verbatim, even when it matches no member. In code, an unknown assignee ends
+  with an honest message naming it and the workspace members, and an ambiguous name
+  lists the candidates. In both cases no proposal is created.
+* **Assignee filters:** `get_overdue_tasks` and `get_blocked_tasks` accept
+  `assignee_name` (resolved by `resolve_arguments`) and `assignee_id`, and apply the
+  filter in the workspace-scoped query. `get_project_tasks` also supports them.
+* **Observability:** `agent_runs.plan` stores the pre-resolution `calls`, the
+  resolution outcome (status, message, unresolved, `resolved_calls`), and the
+  `fallback_reason`, all exposed by the run API; `plan` and `resolution` events also
+  carry the plan calls and resolution outcome.
+
 ### Grounding validator (Phase 1a)
 
 The grounding validator checks LLM prose before it is streamed, stored as the run's
@@ -374,7 +405,9 @@ Phase 1b replay evals use this seam to run the LLM path without a provider key.
   workspace; a name from another workspace never resolves. `me` resolves to the
   session user. Unresolved or ambiguous references and invalid arguments end the run
   with an honest message and no tool run: never a silent default and never a wider
-  query than the user asked for.
+  query than the user asked for. The same rule applies to the basic/fallback planner
+  (disclosure note on every answer) and to the action path (unknown or ambiguous
+  assignee means no proposal).
 * Input validation with Pydantic on all bodies and query parameters.
 * Rate limit: `/api/ai/chat` and `/api/ai/proposals/*` limited per user (sliding window).
 * Proposal lifecycle: pending -> approved -> executed, or rejected / expired / failed / stale.
@@ -402,14 +435,19 @@ Phase 1b replay evals use this seam to run the LLM path without a provider key.
   injection), monitoring, the grounding validator and Phase 2A tool-argument
   resolution. The grounding and argument-resolution tests use pure functions and the
   `llm.set_chat_model()` seam, so they need no API key.
-* Agent evaluation benchmark (`backend/app/evals/run_eval.py`): 31 end-to-end scenarios
-  (information, analytical, report, create/update actions, safety, and 4 LLM-only
-  reference-resolution scenarios) that run through the HTTP API on a fresh workspace
-  and check tool selection, tool execution, argument resolution, factual correctness,
-  unsupported claims, approval workflow correctness and response quality. Results and
-  metric definitions are in `docs/EVALUATION.md`. 27 scenarios run in offline mode; LLM
-  mode replays all 31 from cassettes (recorded with `--record` on one pinned
-  `EVAL_TODAY`) and needs no API key.
+* Agent evaluation benchmark (`backend/app/evals/run_eval.py`): 32 end-to-end scenarios
+  (information, analytical, report, create/update actions, safety, and 5 LLM-only
+  reference-resolution / filtered-overdue scenarios) that run through the HTTP API on a
+  fresh workspace and check tool selection, tool execution, argument resolution,
+  factual correctness (including every listed overdue row), unsupported claims,
+  approval workflow correctness and response quality. Results and metric definitions
+  are in `docs/EVALUATION.md`. 27 scenarios run in offline mode; LLM mode replays all
+  32 from cassettes (recorded with `--record` on one pinned `EVAL_TODAY`) and needs no
+  API key. General-intent turns (greetings, capability questions) are exempt from the
+  length and Markdown-structure parts of the response-quality heuristic.
+* Fallback honesty is tested through the LLM seam (provider error forced on the
+  planning call): the test asserts the disclosure note, the named project scope, the
+  applied name filters, and that no wider result is returned.
 
 ## 8. Milestones
 
