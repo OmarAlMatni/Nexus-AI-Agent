@@ -29,7 +29,7 @@ import { Avatar, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Progre
 import { ApiError, apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type { ActivityItem, Health, Project, RiskHistoryEntry, RiskLevel, Task, TaskStatus, WorkspaceMember } from "@/lib/types";
-import { cn, formatDate, priorityMeta, projectStatusMeta, timeAgo } from "@/lib/utils";
+import { cn, daysUntil, formatDate, priorityMeta, projectStatusMeta, timeAgo } from "@/lib/utils";
 
 function HealthRing({ score, level }: { score?: number | null; level?: RiskLevel | null }) {
   const value = Math.max(0, Math.min(100, Math.round(score ?? 0)));
@@ -185,19 +185,21 @@ export default function ProjectDetailPage() {
   const archived = project.status === "archived";
   const taskList = tasks || [];
   const metrics = health?.metrics || {};
+  const dueIn = daysUntil(project.due_date);
+  const liveRiskLevel = health?.risk_level || project.risk_level;
 
   return (
     <div>
-      <Link href="/projects" className="mb-2.5 inline-flex items-center gap-1 text-xs font-medium text-muted transition hover:text-foreground">
+      <Link href="/projects" className="mb-3 inline-flex items-center gap-1 text-xs font-medium text-muted transition hover:text-foreground">
         <ArrowLeft className="h-3.5 w-3.5" /> All projects
       </Link>
-      <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5">
-            <span className="flex h-[38px] w-[38px] shrink-0 items-center justify-center rounded-lg border border-border-strong bg-surface text-[11px] font-semibold tracking-[0.02em] text-foreground-2">
+      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[12px] font-bold tracking-wide text-white" style={{ backgroundColor: project.color }}>
               {project.key.slice(0, 3)}
             </span>
-            <h1 className="text-[21px] font-semibold leading-tight tracking-[-0.025em] text-foreground">{project.name}</h1>
+            <h1 className="min-w-0 truncate text-[23px] font-semibold leading-tight tracking-[-0.03em] text-foreground">{project.name}</h1>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-1.5">
             <Badge color={statusMeta.color} bg={statusMeta.bg} dot>
@@ -215,7 +217,7 @@ export default function ProjectDetailPage() {
               <Users className="h-3 w-3" /> {project.members.length} member{project.members.length === 1 ? "" : "s"}
             </span>
           </div>
-          {project.description && <p className="mt-2 max-w-2xl text-[12.5px] leading-relaxed text-muted">{project.description}</p>}
+          {project.description && <p className="mt-2.5 max-w-2xl text-[12.5px] leading-relaxed text-muted">{project.description}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Link href={`/ai?project=${project.id}`}>
@@ -244,6 +246,59 @@ export default function ProjectDetailPage() {
         </div>
       )}
 
+      {tab !== "overview" && (
+      <section className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-card sm:grid-cols-4" aria-label="Project summary">
+        <div className="bg-surface px-4 py-3">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Progress</p>
+          <div className="mt-1.5 flex items-baseline gap-2">
+            <span className="text-[22px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-foreground">{project.progress}%</span>
+            <span className="text-[11px] text-muted">{project.completed_tasks}/{project.total_tasks} tasks</span>
+          </div>
+          <ProgressBar value={project.progress} className="mt-2 h-1.5" />
+        </div>
+        <div className="bg-surface px-4 py-3">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Health</p>
+          <div className="mt-2">
+            {archived ? <Badge>Archived</Badge> : <RiskBadge level={liveRiskLevel} score={health?.score} />}
+          </div>
+          <p className="mt-1.5 text-[11px] text-muted">
+            {health ? `${health.findings.length} finding${health.findings.length === 1 ? "" : "s"} · rules engine` : "Live deterministic check"}
+          </p>
+        </div>
+        <div className="bg-surface px-4 py-3">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Deadline</p>
+          <p className={cn("mt-1.5 text-[15px] font-semibold tracking-[-0.01em]", dueIn !== null && dueIn < 0 && !archived && project.progress < 100 ? "text-danger" : "text-foreground")}>
+            {project.due_date ? formatDate(project.due_date, { withYear: true }) : "No deadline"}
+          </p>
+          <p className="mt-1 text-[11px] text-muted">
+            {project.due_date && dueIn !== null
+              ? archived
+                ? "Project archived"
+                : project.progress >= 100
+                  ? "Project complete"
+                  : dueIn < 0
+                    ? `${Math.abs(dueIn)} day${Math.abs(dueIn) === 1 ? "" : "s"} overdue`
+                    : dueIn === 0
+                      ? "Due today"
+                      : `${dueIn} day${dueIn === 1 ? "" : "s"} left`
+              : "No due date set"}
+          </p>
+        </div>
+        <div className="bg-surface px-4 py-3">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Team</p>
+          <div className="mt-2 flex items-center gap-2">
+            <div className="flex items-center">
+              {project.members.slice(0, 4).map((m) => (
+                <Avatar key={m.user_id} name={m.full_name} color={m.avatar_color} size={24} className="-ml-1.5 ring-2 ring-surface first:ml-0" />
+              ))}
+            </div>
+            <span className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">{project.members.length}</span>
+          </div>
+          <p className="mt-1.5 text-[11px] text-muted">{project.members.length === 0 ? "No members yet" : project.members.length === 1 ? "Project member" : "Project members"}</p>
+        </div>
+      </section>
+      )}
+
       <Tabs value={tab} onChange={setTab} className="mb-4">
         <TabList>
           <Tab value="overview">Overview</Tab>
@@ -259,14 +314,21 @@ export default function ProjectDetailPage() {
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_288px]">
             <div className="flex flex-col gap-4">
               <Card className="p-4">
-                <h3 className="text-[13px] font-semibold tracking-[-0.01em]">Progress</h3>
-                <div className="mt-1 flex items-end justify-between gap-3">
-                  <p className="text-[30px] font-semibold leading-none tracking-[-0.03em] tabular-nums">{project.progress}%</p>
+                <div className="flex flex-wrap items-baseline justify-between gap-2">
+                  <h3 className="text-[13px] font-semibold tracking-[-0.015em]">Progress</h3>
                   <p className="text-[11.5px] text-muted">
                     {project.completed_tasks} of {project.total_tasks} tasks complete
                   </p>
                 </div>
-                <ProgressBar value={project.progress} className="mt-3 h-1.5" />
+                <div className="mt-2 flex items-end justify-between gap-3">
+                  <p className="text-[32px] font-semibold leading-none tracking-[-0.035em] tabular-nums">{project.progress}%</p>
+                  {project.overdue_tasks > 0 && (
+                    <Badge color="rgb(var(--danger))" bg="rgb(var(--danger) / 0.12)" dot>
+                      {project.overdue_tasks} overdue
+                    </Badge>
+                  )}
+                </div>
+                <ProgressBar value={project.progress} className="mt-3 h-2" />
                 <div className="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
                   {[
                     { label: "Total tasks", value: project.total_tasks },
@@ -447,7 +509,10 @@ export default function ProjectDetailPage() {
               </Card>
 
               <div>
-                <h3 className="mb-2 text-sm font-semibold">Risk findings ({health.findings.length})</h3>
+                <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="text-[13px] font-semibold tracking-[-0.015em]">Risk findings <span className="text-muted">({health.findings.length})</span></h3>
+                  <SourceBadge source="rules" short />
+                </div>
                 {health.findings.length === 0 ? (
                   <EmptyState icon={<ShieldCheck className="h-5 w-5 text-success" />} title="No risk findings" description="The rules engine found no overdue, blocked, approaching or workload issues for this project." />
                 ) : (

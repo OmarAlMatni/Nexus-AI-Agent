@@ -107,7 +107,7 @@ export default function MyTasksPage() {
         <div className="mt-5 space-y-4">
           {sections.map((s) => {
             const items = groups[s.key];
-            if (items.length === 0 && (s.key === "overdue" || s.key === "today" || s.key === "done")) return null;
+            if (items.length === 0) return null;
             return (
               <Card key={s.key}>
                 <CardHeader

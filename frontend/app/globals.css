@@ -4,54 +4,54 @@
 
 :root {
   color-scheme: light;
-  --background: 246 246 243;
+  --background: 244 244 241;
   --surface: 255 255 255;
-  --surface-2: 242 242 239;
-  --surface-3: 232 232 227;
-  --subtle: 251 251 249;
-  --border: 227 227 222;
-  --border-strong: 211 211 204;
+  --surface-2: 245 245 242;
+  --surface-3: 233 233 228;
+  --subtle: 249 249 247;
+  --border: 222 223 218;
+  --border-strong: 205 207 201;
   --primary: 61 90 212;
   --primary-hover: 50 75 184;
   --primary-muted: 238 241 252;
   --success: 28 124 88;
-  --warning: 168 100 5;
+  --warning: 160 96 5;
   --danger: 185 56 44;
   --info: 44 107 203;
   --blue: 44 107 203;
   --on-accent: 255 255 255;
-  --muted: 108 113 120;
-  --faint: 150 155 162;
-  --foreground: 23 25 28;
-  --foreground-2: 60 65 72;
-  --shadow-card: 0 1px 2px rgba(20, 24, 31, 0.04);
-  --shadow-pop: 0 8px 24px rgba(20, 24, 31, 0.08), 0 1px 3px rgba(20, 24, 31, 0.05);
+  --muted: 98 104 113;
+  --faint: 145 150 158;
+  --foreground: 21 23 27;
+  --foreground-2: 57 62 70;
+  --shadow-card: 0 1px 2px rgba(20, 24, 31, 0.04), 0 1px 1px rgba(20, 24, 31, 0.02);
+  --shadow-pop: 0 10px 28px rgba(20, 24, 31, 0.09), 0 1px 3px rgba(20, 24, 31, 0.05);
 }
 
 .dark {
   color-scheme: dark;
-  --background: 15 16 19;
-  --surface: 23 25 29;
-  --surface-2: 31 33 38;
-  --surface-3: 44 47 53;
-  --subtle: 19 21 24;
-  --border: 42 45 52;
-  --border-strong: 58 62 70;
-  --primary: 122 143 240;
-  --primary-hover: 143 161 245;
-  --primary-muted: 36 43 70;
-  --success: 74 189 148;
-  --warning: 224 164 72;
-  --danger: 232 112 100;
-  --info: 111 155 235;
-  --blue: 111 155 235;
-  --on-accent: 15 16 19;
-  --muted: 140 146 155;
-  --faint: 100 105 113;
-  --foreground: 233 235 238;
-  --foreground-2: 190 195 202;
+  --background: 13 14 17;
+  --surface: 22 24 28;
+  --surface-2: 31 33 39;
+  --surface-3: 45 48 55;
+  --subtle: 17 19 22;
+  --border: 43 46 53;
+  --border-strong: 62 66 75;
+  --primary: 126 147 245;
+  --primary-hover: 147 165 248;
+  --primary-muted: 35 43 72;
+  --success: 76 191 150;
+  --warning: 228 168 76;
+  --danger: 236 116 104;
+  --info: 114 158 238;
+  --blue: 114 158 238;
+  --on-accent: 13 14 17;
+  --muted: 146 152 162;
+  --faint: 102 107 116;
+  --foreground: 235 237 240;
+  --foreground-2: 194 199 206;
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-pop: 0 10px 28px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --shadow-pop: 0 12px 30px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.4);
 }
 
 html,
@@ -63,9 +63,23 @@ body {
   @apply bg-background text-foreground antialiased;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   font-size: 13px;
-  line-height: 1.45;
+  line-height: 1.5;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  text-rendering: optimizeLegibility;
   transition: background-color 200ms ease, color 200ms ease;
+}
+
+h1 {
+  text-wrap: balance;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 ::selection {
@@ -95,13 +109,16 @@ body {
 
 @layer components {
   .input {
-    @apply w-full rounded-lg border border-border-strong bg-surface px-2.5 py-1.5 text-[13px] text-foreground transition-colors placeholder:text-muted/70 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:opacity-60;
+    @apply h-9 w-full rounded-lg border border-border-strong bg-surface px-3 text-[13px] text-foreground shadow-[0_1px_1px_rgba(20,24,31,0.02)] transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-muted/70 hover:border-muted/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-70;
+  }
+  textarea.input {
+    @apply h-auto py-2 leading-relaxed;
   }
   .label {
-    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-wider text-muted;
+    @apply mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted;
   }
   .md {
-    @apply text-[12.5px] leading-relaxed text-foreground-2;
+    @apply text-[13px] leading-[1.65] text-foreground-2;
   }
   .md p {
     @apply mb-2 last:mb-0;

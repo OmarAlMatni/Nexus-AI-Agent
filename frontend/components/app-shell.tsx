@@ -172,7 +172,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
 
       <p className="px-4 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-faint">Workspace</p>
-      <nav className="flex flex-1 flex-col gap-px overflow-y-auto px-2" aria-label="Main navigation">
+      <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2" aria-label="Main navigation">
         {NAV.map((item) => {
           const Icon = item.icon;
           const active = isActive(item.href);
@@ -183,10 +183,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setMobileOpen(false)}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex items-center gap-2.5 rounded-lg px-2.5 py-[7px] text-[13px] font-medium transition-colors",
+                "relative flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
                 active ? "bg-primary-muted font-semibold text-primary" : "text-muted hover:bg-surface-2 hover:text-foreground"
               )}
             >
+              {active && <span className="absolute inset-y-1.5 left-0 w-[2px] rounded-full bg-primary" aria-hidden="true" />}
               <Icon className="h-[15px] w-[15px] shrink-0" strokeWidth={1.7} />
               <span className="flex-1">{item.label}</span>
               {item.href === "/ai" && pendingCount > 0 && (
@@ -260,7 +261,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Top bar */}
-      <header className="fixed inset-x-0 top-0 z-20 flex h-[52px] items-center gap-2.5 border-b border-border bg-background/92 px-4 backdrop-blur-sm sm:px-6 lg:left-[232px] lg:px-7">
+      <header className="fixed inset-x-0 top-0 z-20 flex h-[54px] items-center gap-2.5 border-b border-border bg-background/95 px-4 backdrop-blur-sm sm:px-6 lg:left-[232px] lg:px-8">
         <button onClick={() => setMobileOpen(true)} className="rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-foreground lg:hidden" aria-label="Open navigation">
           <Menu className="h-[18px] w-[18px]" />
         </button>
@@ -303,8 +304,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </span>
       </header>
 
-      <div className="pt-[52px] lg:pl-[232px]">
-        <main className="mx-auto w-full max-w-[1320px] px-4 pb-9 pt-6 sm:px-6 lg:px-7">{children}</main>
+      <div className="pt-[54px] lg:pl-[232px]">
+        <main className="mx-auto w-full max-w-[1360px] px-4 pb-10 pt-7 sm:px-6 lg:px-8">{children}</main>
       </div>
 
       <Dialog

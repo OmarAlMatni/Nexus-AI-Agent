@@ -21,7 +21,7 @@ import {
   MISSING_TEXT,
   SCOPE_NOTE,
   TOOL_LABELS,
-  buildRunEvidence,
+  buildEvidenceView,
   copyJson,
   modeMeta,
   type EvidenceStep,
@@ -480,53 +480,127 @@ function StepCard({ step }: { step: EvidenceStep }) {
   );
 }
 
-function Header({ model }: { model: RunEvidenceModel }) {
+/** Clean run header for the chat thread: exactly two chips and View evidence. */
+export function RunHeader({
+  run,
+  controlsId,
+  open,
+  onOpenEvidence,
+}: {
+  run: AgentRun;
+  controlsId: string;
+  open: boolean;
+  onOpenEvidence: () => void;
+}) {
+  const view = useMemo(() => buildEvidenceView(run, false), [run]);
+  const { chips, fallbackNote } = view.thread;
+  const [noteOpen, setNoteOpen] = useState(false);
+  const noteId = useId();
+  return (
+    <div className="min-w-0" data-testid="run-header">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {chips.map((chip) =>
+          chip.expandable ? (
+            <button
+              key={chip.kind}
+              type="button"
+              onClick={() => setNoteOpen((value) => !value)}
+              aria-expanded={noteOpen}
+              aria-controls={noteId}
+              title="Show what this means"
+              className="inline-flex items-center gap-0.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+            >
+              <Badge color={chip.color} bg={chip.bg} dot>
+                {chip.label}
+              </Badge>
+              <ChevronDown className={cn("h-3 w-3 text-muted transition-transform duration-200", noteOpen && "rotate-180")} />
+            </button>
+          ) : (
+            <Badge key={chip.kind} color={chip.color} bg={chip.bg} dot>
+              {chip.label}
+            </Badge>
+          )
+        )}
+        <button
+          type="button"
+          onClick={onOpenEvidence}
+          aria-expanded={open}
+          aria-controls={controlsId}
+          className="ml-auto inline-flex h-6 shrink-0 items-center gap-1 rounded-md border border-border bg-surface px-2 text-[10.5px] font-medium text-muted transition-colors hover:border-border-strong hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
+        >
+          <FileText className="h-3 w-3" /> View evidence
+        </button>
+      </div>
+      {fallbackNote && (
+        <div
+          id={noteId}
+          className={cn(
+            "grid transition-all duration-200 ease-out",
+            noteOpen ? "mt-1.5 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+          )}
+          aria-hidden={!noteOpen}
+          inert={!noteOpen}
+        >
+          <div className="min-h-0 overflow-hidden">
+            <p className="break-words rounded-md border border-warning/30 bg-warning/10 px-2 py-1.5 text-[11px] leading-relaxed text-warning">
+              {fallbackNote}
+            </p>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** One source line for the answer, derived from the shared status map. */
+export function RunSourceLine({ run }: { run: AgentRun }) {
+  const view = useMemo(() => buildEvidenceView(run, false), [run]);
+  const grounding = run.grounding;
+  const Icon = grounding === "fallback" ? AlertTriangle : grounding === "passed" ? ShieldCheck : Info;
+  return (
+    <p className="flex items-start gap-1.5 px-0.5 text-[11px] leading-snug text-muted" data-testid="run-source-line">
+      <Icon
+        className={cn(
+          "mt-0.5 h-3 w-3 shrink-0",
+          grounding === "fallback" ? "text-warning" : grounding === "passed" ? "text-success" : "text-muted"
+        )}
+      />
+      <span className="min-w-0 break-words">{view.thread.sourceLine}</span>
+    </p>
+  );
+}
+
+/** Full 2A-3 technical inspector. Rendered only inside the drawer when the setting is ON. */
+export function RunTechnical({ model }: { model: RunEvidenceModel }) {
   const { header } = model;
-  const [modeOpen, setModeOpen] = useState(false);
-  const [groundOpen, setGroundOpen] = useState(false);
   const { state, copy } = useCopy();
   const fullLabel = state === "copied" ? "Copied" : state === "failed" ? "Copy failed" : "Copy full evidence";
-  const modeExpandable = header.fallbackReason !== null;
-  const groundExpandable = header.groundingKey === "fallback";
   return (
-    <div className="min-w-0">
-      <div className="flex flex-wrap items-center gap-1.5">
-        {modeExpandable ? (
-          <button
-            type="button"
-            onClick={() => setModeOpen((v) => !v)}
-            aria-expanded={modeOpen}
-            className="inline-flex items-center gap-0.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
-            title="Show fallback reason"
-          >
-            <Badge color={header.mode.color} bg={header.mode.bg} dot>
-              {header.mode.label}
-            </Badge>
-            <ChevronDown className={cn("h-3 w-3 text-muted transition-transform duration-200", modeOpen && "rotate-180")} />
-          </button>
-        ) : (
-          <Badge color={header.mode.color} bg={header.mode.bg} dot>
-            {header.mode.label}
-          </Badge>
-        )}
-        {groundExpandable ? (
-          <button
-            type="button"
-            onClick={() => setGroundOpen((v) => !v)}
-            aria-expanded={groundOpen}
-            className="inline-flex items-center gap-0.5 rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35"
-            title="Show grounding violations"
-          >
-            <Badge color={header.grounding.color} bg={header.grounding.bg} dot>
-              {header.groundingLabel}
-            </Badge>
-            <ChevronDown className={cn("h-3 w-3 text-muted transition-transform duration-200", groundOpen && "rotate-180")} />
-          </button>
-        ) : (
-          <Badge color={header.grounding.color} bg={header.grounding.bg} dot>
-            {header.groundingLabel}
-          </Badge>
-        )}
+    <section
+      className="mt-5 min-w-0 border-t border-border pt-4"
+      aria-labelledby="technical-evidence-heading"
+      data-testid="evidence-technical"
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <h3 id="technical-evidence-heading" className="text-[12.5px] font-semibold tracking-[-0.015em] text-foreground">
+            Technical evidence
+          </h3>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-muted">
+            Stored run details: pre-resolution plan, resolved arguments and raw results.
+          </p>
+        </div>
+        <Button
+          variant="secondary"
+          size="sm"
+          onClick={() => void copy(copyJson(model.fullPayload))}
+          className="h-6 shrink-0 px-2 text-[10.5px]"
+        >
+          {state === "copied" ? <Check className="h-3 w-3" /> : state === "failed" ? <XCircle className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
+          <span aria-live="polite">{fullLabel}</span>
+        </Button>
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
         <Badge color="rgb(var(--muted))" bg="rgb(var(--muted) / 0.12)">
           {header.promptLabel}
         </Badge>
@@ -538,61 +612,12 @@ function Header({ model }: { model: RunEvidenceModel }) {
             {header.tokenLabel}
           </Badge>
         )}
-        <span className="ml-auto">
-          <Button variant="secondary" size="sm" onClick={() => void copy(copyJson(model.fullPayload))} className="h-6 px-2 text-[10.5px]">
-            {state === "copied" ? <Check className="h-3 w-3" /> : state === "failed" ? <XCircle className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-            <span aria-live="polite">{fullLabel}</span>
-          </Button>
-        </span>
       </div>
-      {modeExpandable && (
-        <div
-          className={cn(
-            "grid transition-all duration-200 ease-out",
-            modeOpen ? "mt-1.5 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-          )}
-          aria-hidden={!modeOpen}
-          inert={!modeOpen}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <p className="break-words rounded-md border border-warning/30 bg-warning/10 px-2 py-1.5 text-[11px] leading-relaxed text-warning">
-              Fallback reason: {header.fallbackReason}
-            </p>
-          </div>
-        </div>
-      )}
-      {groundExpandable && (
-        <div
-          className={cn(
-            "grid transition-all duration-200 ease-out",
-            groundOpen ? "mt-1.5 grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
-          )}
-          aria-hidden={!groundOpen}
-          inert={!groundOpen}
-        >
-          <div className="min-h-0 overflow-hidden">
-            <div className="min-w-0 rounded-md border border-warning/30 bg-warning/10 px-2 py-1.5 text-[11px]">
-              <p className="mb-1 text-[10.5px] font-semibold uppercase tracking-wide text-warning">Grounding violations</p>
-              <ViolationList violations={header.violations} recorded={header.violationsRecorded} />
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-/** Inspectable evidence timeline for one persisted assistant run. Server data only. */
-export function RunEvidence({ run }: { run: AgentRun }) {
-  const model = useMemo(() => buildRunEvidence(run), [run]);
-  return (
-    <div className="flex min-w-0 max-w-full flex-col gap-1.5" data-testid="run-evidence">
-      <Header model={model} />
-      <div className="flex min-w-0 flex-col gap-1">
+      <div className="mt-2 flex min-w-0 flex-col gap-1">
         {model.steps.map((step) => (
           <StepCard key={step.id} step={step} />
         ))}
       </div>
-    </div>
+    </section>
   );
 }

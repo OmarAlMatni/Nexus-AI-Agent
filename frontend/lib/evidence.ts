@@ -1,5 +1,5 @@
 import type { AgentRun, HealthFinding } from "./types.ts";
-import { statusMeta, type StatusMeta } from "./status.ts";
+import { groundingSourceLine, statusMeta, type StatusMeta } from "./status.ts";
 
 export const MISSING_TEXT = "Not recorded for this run";
 export const SCOPE_NOTE = "Workspace and user scope is injected from the session, never from the model.";
@@ -650,5 +650,187 @@ function buildToolStep(input: {
     rawCall: input.rawCall,
     rawResult: input.rawResult,
     rawEvent: input.rawEvent,
+  };
+}
+
+/* ------------------------------------------------------------------ plain summary
+ * The plain summary is composed only from stored run fields. It never calls a model,
+ * never shows raw JSON and never shows record ids (UUIDs).
+ */
+
+export interface EvidencePlainSummary {
+  asked: string;
+  verified: string;
+  ran: string;
+  verdict: string;
+}
+
+const UUID_SOURCE = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
+const UUID_PATTERN = new RegExp(UUID_SOURCE, "i");
+
+export function stripRecordIds(text: string): string {
+  return text.replace(new RegExp(UUID_SOURCE, "gi"), "selected record");
+}
+
+function looksLikeRecordId(key: string, value: unknown): boolean {
+  if (/(^|_)id$/i.test(key)) return true;
+  return typeof value === "string" && UUID_PATTERN.test(value);
+}
+
+function valueWords(value: unknown): string | null {
+  if (value === null || value === undefined) return null;
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (typeof value === "number") return Number.isFinite(value) ? String(value) : null;
+  if (typeof value === "string") {
+    const text = stripRecordIds(value.trim());
+    return text ? `“${text}”` : null;
+  }
+  if (Array.isArray(value)) {
+    const parts = value.map(valueWords).filter((part): part is string => Boolean(part));
+    return parts.length > 0 ? parts.join(", ") : null;
+  }
+  return null;
+}
+
+function filterWords(key: string, value: unknown): string | null {
+  if (looksLikeRecordId(key, value)) return null;
+  const words = valueWords(value);
+  if (!words) return null;
+  const label =
+    key === "project_name" ? "project" : key === "assignee_name" ? "assignee" : key.replace(/_/g, " ");
+  return `${label} ${words}`;
+}
+
+function callWords(call: { name: string; arguments: Record<string, any> }): string {
+  const tool = TOOL_LABELS[call.name] || call.name || "Unnamed tool";
+  const filters = Object.entries(call.arguments || {})
+    .map(([key, value]) => filterWords(key, value))
+    .filter((part): part is string => Boolean(part));
+  if (filters.length === 0) return `${tool} with no filters`;
+  return `${tool} with ${filters.join(", ")}`;
+}
+
+function askedText(planning: PlanningModel): string {
+  if (planning.missing) return MISSING_TEXT;
+  if (!planning.callsRecorded) return MISSING_TEXT;
+  if (!planning.calls || planning.calls.length === 0) return "No data tools were requested.";
+  return `${planning.calls.map(callWords).join("; ")}.`;
+}
+
+function verifiedText(resolution: ResolutionModel): string {
+  if (resolution.missing) return MISSING_TEXT;
+  if (resolution.status === "error") {
+    const message = resolution.message ? stripRecordIds(resolution.message) : "";
+    if (message) return `Refused. ${message}`;
+    if (resolution.unresolved.length > 0) {
+      return `Refused. Could not match ${resolution.unresolved.map(stripRecordIds).join(", ")}.`;
+    }
+    return "Refused. The lookup arguments could not be verified.";
+  }
+  if (resolution.resolvedCalls.length === 0) return "Nothing to resolve for this request.";
+  const labels = Array.from(
+    new Set(resolution.resolvedCalls.map((call) => TOOL_LABELS[call.name] || call.name || "Unnamed tool"))
+  );
+  const count = resolution.resolvedCalls.length;
+  return `Resolved ${count} ${count === 1 ? "lookup" : "lookups"} and matched the names to workspace records: ${labels.join(", ")}.`;
+}
+
+function ranText(model: RunEvidenceModel): string {
+  if (model.toolSteps.length === 0) {
+    if (model.resolution.status === "error") return "No tools ran because the lookup was refused.";
+    const toolsStep = model.steps.find((step) => step.id === "tools");
+    if (toolsStep?.status === "missing") return MISSING_TEXT;
+    return "No data tools ran.";
+  }
+  const parts = model.toolSteps.map((tool) => {
+    const label = tool.label || TOOL_LABELS[tool.tool] || tool.tool || "A tool";
+    if (tool.legacy || !tool.resultRecorded) return `${label}: ${MISSING_TEXT}.`;
+    if (!tool.ok) return `${label} failed: ${stripRecordIds(tool.error || "the tool failed")}.`;
+    if (tool.isEmpty) return `${label} returned no data.`;
+    if (tool.counts.length > 0) return `${label} ran: ${tool.counts.join(", ")}.`;
+    return `${label} returned a result.`;
+  });
+  const prefix = model.toolSteps.length === 1 ? "1 tool ran. " : `${model.toolSteps.length} tools ran. `;
+  return prefix + parts.join(" ");
+}
+
+function verdictText(model: RunEvidenceModel): string {
+  if (!model.final.groundingRecorded) return MISSING_TEXT;
+  const line = groundingSourceLine(model.final.groundingKey, model.toolSteps.length);
+  if (model.final.groundingKey === "passed") return `${line}. The answer matched the tool results.`;
+  return `${line}.`;
+}
+
+export function buildPlainSummary(model: RunEvidenceModel): EvidencePlainSummary {
+  return {
+    asked: askedText(model.planning),
+    verified: verifiedText(model.resolution),
+    ran: ranText(model),
+    verdict: verdictText(model),
+  };
+}
+
+/* ------------------------------------------------------------------ view model
+ * One place decides what the clean thread shows and what the drawer shows.
+ * The thread never receives step payloads. Technical sections exist only when
+ * the per-user setting is ON.
+ */
+
+export const GROUNDING_FALLBACK_NOTE =
+  "This answer was simplified because some claims could not be checked against your board data. Open the evidence panel for details.";
+
+export interface EvidenceChipView {
+  kind: "mode" | "grounding";
+  label: string;
+  color: string;
+  bg: string;
+  expandable: boolean;
+}
+
+export interface EvidenceThreadView {
+  chips: EvidenceChipView[];
+  sourceLine: string;
+  fallbackNote: string | null;
+}
+
+export interface EvidenceTechnicalView {
+  header: HeaderModel;
+  steps: EvidenceStep[];
+  fullPayload: Record<string, unknown>;
+}
+
+export interface EvidenceView {
+  thread: EvidenceThreadView;
+  summary: EvidencePlainSummary;
+  technical: EvidenceTechnicalView | null;
+}
+
+export function buildEvidenceView(run?: RunInput | null, technical = false): EvidenceView {
+  const model = buildRunEvidence(run);
+  const { header, final, toolSteps } = model;
+  const modeChip: EvidenceChipView = {
+    kind: "mode",
+    label: header.mode.label,
+    color: header.mode.color,
+    bg: header.mode.bg,
+    expandable: false,
+  };
+  const groundingChip: EvidenceChipView = {
+    kind: "grounding",
+    label: header.groundingLabel,
+    color: header.grounding.color,
+    bg: header.grounding.bg,
+    expandable: header.groundingKey === "fallback",
+  };
+  return {
+    thread: {
+      chips: [modeChip, groundingChip],
+      sourceLine: groundingSourceLine(final.groundingRecorded ? final.groundingKey : null, toolSteps.length),
+      fallbackNote: header.groundingKey === "fallback" ? GROUNDING_FALLBACK_NOTE : null,
+    },
+    summary: buildPlainSummary(model),
+    technical: technical
+      ? { header, steps: model.steps, fullPayload: model.fullPayload }
+      : null,
   };
 }

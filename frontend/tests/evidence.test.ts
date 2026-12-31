@@ -1,10 +1,19 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { STATUS_META, statusMeta } from "../lib/status.ts";
+import { STATUS_META, groundingSourceLine, statusMeta } from "../lib/status.ts";
+import { dialogKeyAction } from "../lib/dialog-focus.ts";
+import {
+  readTechnicalEvidence,
+  technicalEvidenceKey,
+  writeTechnicalEvidence,
+  type PreferenceStorage,
+} from "../lib/preferences.ts";
 import {
   AI_SUMMARY_LABEL,
   MISSING_TEXT,
   SCOPE_NOTE,
+  buildEvidenceView,
+  buildPlainSummary,
   buildRunEvidence,
   copyJson,
   fullEvidencePayload,
@@ -323,4 +332,227 @@ test("latency and token helpers handle missing data honestly", () => {
   assert.equal(tokenLabel({}), null);
   assert.equal(tokenLabel({ total_tokens: 42 }), "Tokens: 42");
   assert.equal(tokenLabel(null), null);
+});
+
+const UUID_RE = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
+
+function memoryStorage(): PreferenceStorage & { map: Map<string, string> } {
+  const map = new Map<string, string>();
+  return {
+    map,
+    getItem: (key: string) => map.get(key) ?? null,
+    setItem: (key: string, value: string) => {
+      map.set(key, value);
+    },
+    removeItem: (key: string) => {
+      map.delete(key);
+    },
+  };
+}
+
+test("source line comes from the shared status map with a tool count", () => {
+  assert.equal(STATUS_META.passed.sourceLine, "Checked against your board");
+  assert.equal(STATUS_META.fallback.sourceLine, "Simplified answer — some claims could not be verified");
+  assert.equal(STATUS_META.offline.sourceLine, "Built from your board data");
+  assert.equal(groundingSourceLine("passed", 1), "Checked against your board · 1 tool");
+  assert.equal(groundingSourceLine("passed", 3), "Checked against your board · 3 tools");
+  assert.equal(groundingSourceLine("passed", 0), "Checked against your board · 0 tools");
+  assert.equal(groundingSourceLine("fallback", 2), "Simplified answer — some claims could not be verified");
+  assert.equal(groundingSourceLine("offline", 2), "Built from your board data");
+  assert.equal(groundingSourceLine(null, 2), "Built from your board data");
+});
+
+test("default thread view is clean: two chips, one source line and no JSON or record ids", () => {
+  const view = buildEvidenceView(BASE_RUN, false);
+  assert.equal(view.thread.chips.length, 2);
+  assert.deepEqual(view.thread.chips.map((c) => c.kind), ["mode", "grounding"]);
+  assert.equal(view.thread.chips[0].label, "AI planner");
+  assert.equal(view.thread.chips[1].label, "Grounding passed");
+  assert.equal(view.thread.sourceLine, "Checked against your board · 1 tool");
+  assert.equal(view.thread.fallbackNote, null);
+  assert.equal(view.technical, null);
+
+  const threadText = [
+    view.thread.sourceLine,
+    view.thread.fallbackNote ?? "",
+    ...view.thread.chips.map((c) => `${c.kind}:${c.label}:${c.color}:${c.bg}:${c.expandable}`),
+  ].join(" ");
+  assert.ok(!threadText.includes("{"));
+  assert.ok(!threadText.includes("resolved_calls"));
+  assert.ok(!threadText.includes("proj-1"));
+  assert.ok(!threadText.includes("user-sam"));
+
+  const summaryText = Object.values(view.summary).join(" ");
+  assert.ok(!summaryText.includes("{"));
+  assert.ok(!UUID_RE.test(summaryText));
+  assert.equal(view.summary.asked, "Overdue tasks with project “Mobile App v2”, assignee “Sam Chen”.");
+  assert.match(view.summary.verified, /^Resolved 1 lookup and matched the names to workspace records: Overdue tasks\.$/);
+  assert.equal(view.summary.ran, "1 tool ran. Overdue tasks ran: overdue tasks: 1.");
+  assert.match(view.summary.verdict, /^Checked against your board · 1 tool\. The answer matched the tool results\.$/);
+  assert.deepEqual(buildPlainSummary(buildRunEvidence(BASE_RUN)), view.summary);
+});
+
+test("technical setting ON reveals the full inspector view, OFF keeps it hidden", () => {
+  const off = buildEvidenceView(BASE_RUN, false);
+  const on = buildEvidenceView(BASE_RUN, true);
+  assert.equal(off.technical, null);
+  assert.ok(on.technical);
+  assert.deepEqual(on.summary, off.summary);
+  assert.ok(on.technical.steps.some((s) => s.id === "planning"));
+  assert.ok(on.technical.steps.some((s) => s.id === "resolution"));
+  assert.ok(on.technical.steps.some((s) => s.id === "tool-0"));
+  assert.equal(on.technical.header.promptLabel, "Prompt 2026-12-30.2");
+  assert.equal(on.technical.header.latencyLabel, "Latency: 850 ms");
+  assert.equal(on.technical.header.tokenLabel, "Tokens: 120 (in 100 / out 20)");
+  assert.ok(Array.isArray(on.technical.fullPayload.tool_results));
+
+  const planning = on.technical.steps.find((s) => s.id === "planning");
+  assert.equal((planning?.payload as any).plan.calls[0].arguments.project_name, "Mobile App v2");
+  const resolution = on.technical.steps.find((s) => s.id === "resolution");
+  assert.equal((resolution?.payload as any).resolution.resolved_calls[0].arguments.project_id, "proj-1");
+  const tool = on.technical.steps.find((s) => s.id === "tool-0");
+  assert.equal((tool?.payload as any).result.data.count, 1);
+  assert.equal((tool?.payload as any).resolved_arguments.assignee_id, "user-sam");
+});
+
+test("fallback chip stays visible with setting OFF in every mode and expands to plain language", () => {
+  const violations = [
+    "number 7 is not in the evidence",
+    "quoted text “Ghost task” is not a member, project or task in the evidence",
+  ];
+  const run = { ...BASE_RUN, grounding: "fallback", grounding_violations: violations };
+  for (const mode of ["llm", "offline_fallback", "offline"]) {
+    const view = buildEvidenceView({ ...run, mode }, false);
+    assert.equal(view.thread.chips.length, 2);
+    assert.equal(view.thread.chips[1].kind, "grounding");
+    assert.equal(view.thread.chips[1].label, "Grounding fallback");
+    assert.equal(view.thread.chips[1].color, "rgb(var(--warning))");
+    assert.equal(view.thread.chips[1].expandable, true);
+    assert.equal(view.thread.sourceLine, "Simplified answer — some claims could not be verified");
+    assert.ok(view.thread.fallbackNote);
+    assert.match(view.thread.fallbackNote ?? "", /simplified/i);
+    assert.equal(view.technical, null);
+    assert.equal(view.summary.verdict, "Simplified answer — some claims could not be verified.");
+    const visible = JSON.stringify(view.thread) + Object.values(view.summary).join(" ");
+    for (const violation of violations) assert.ok(!visible.includes(violation));
+    assert.ok(!visible.includes("number 7"));
+  }
+});
+
+test("legacy run shows not-recorded messaging in both modes without crashing", () => {
+  const legacy = {
+    id: "legacy-run",
+    conversation_id: "conv-old",
+    mode: "llm",
+    grounding: "passed",
+    plan: { tools: ["get_project_status"] },
+    tool_calls: undefined,
+    tool_results: undefined,
+    events: [{ type: "tool_call", tool: "get_project_status", arguments: {} }],
+    risk_findings: undefined,
+    started_at: "2026-12-20T09:00:00.000Z",
+    finished_at: null,
+    prompt_version: null,
+  };
+  for (const technical of [false, true]) {
+    const view = buildEvidenceView(legacy, technical);
+    assert.equal(view.thread.chips.length, 2);
+    assert.equal(view.summary.asked, MISSING_TEXT);
+    assert.equal(view.summary.verified, MISSING_TEXT);
+    assert.match(view.summary.ran, /Not recorded for this run/);
+    const summaryText = Object.values(view.summary).join(" ");
+    assert.ok(!summaryText.includes("undefined"));
+    assert.ok(!summaryText.includes("null"));
+    if (technical) {
+      assert.ok(view.technical);
+      assert.equal(view.technical.header.promptLabel, `Prompt: ${MISSING_TEXT}`);
+      assert.doesNotThrow(() => JSON.parse(JSON.stringify(view.technical?.fullPayload)));
+    } else {
+      assert.equal(view.technical, null);
+    }
+  }
+  const emptyOff = buildEvidenceView({ id: "empty" }, false);
+  assert.equal(emptyOff.summary.asked, MISSING_TEXT);
+  assert.equal(emptyOff.summary.verdict, MISSING_TEXT);
+  assert.equal(emptyOff.technical, null);
+  const emptyOn = buildEvidenceView({ id: "empty" }, true);
+  assert.ok(emptyOn.technical && emptyOn.technical.steps.length >= 4);
+});
+
+test("refused lookup summary names candidates in words and hides record ids", () => {
+  const run = {
+    ...BASE_RUN,
+    plan: {
+      ...BASE_RUN.plan,
+      calls: [{ name: "get_project_status", arguments: { project_name: "Phoenix" } }],
+      resolution: {
+        status: "error",
+        message: "Project “Phoenix” was not found in this workspace. Available projects: Mobile App v2, Website.",
+        unresolved: ["project “Phoenix”"],
+        resolved_calls: [],
+      },
+    },
+    tool_calls: [],
+    tool_results: [],
+  };
+  const view = buildEvidenceView(run, false);
+  assert.match(view.summary.verified, /^Refused\./);
+  assert.match(view.summary.verified, /Available projects: Mobile App v2, Website/);
+  assert.equal(view.summary.ran, "No tools ran because the lookup was refused.");
+  assert.match(view.summary.asked, /Project status with project “Phoenix”/);
+  assert.ok(!UUID_RE.test(Object.values(view.summary).join(" ")));
+
+  const uuid = "9b2f0c1a-1111-4222-8333-444455556666";
+  const withId = buildEvidenceView(
+    {
+      ...run,
+      plan: {
+        ...run.plan,
+        calls: [{ name: "get_project_status", arguments: { project_name: "Phoenix", project_id: uuid } }],
+        resolution: {
+          status: "error",
+          message: `Project “Phoenix” (${uuid}) was not found. Available projects: Mobile App v2, Website.`,
+          unresolved: ["project “Phoenix”"],
+          resolved_calls: [],
+        },
+      },
+    },
+    false
+  );
+  assert.ok(!UUID_RE.test(Object.values(withId.summary).join(" ")));
+  assert.ok(!Object.values(withId.summary).join(" ").includes(uuid));
+});
+
+test("technical evidence setting defaults OFF and is stored per user", () => {
+  const storage = memoryStorage();
+  assert.notEqual(technicalEvidenceKey("user-a"), technicalEvidenceKey("user-b"));
+  assert.equal(readTechnicalEvidence("user-a", storage), false);
+  assert.equal(readTechnicalEvidence("user-b", storage), false);
+  assert.equal(readTechnicalEvidence(null, storage), false);
+
+  writeTechnicalEvidence("user-a", true, storage);
+  assert.equal(readTechnicalEvidence("user-a", storage), true);
+  assert.equal(readTechnicalEvidence("user-b", storage), false);
+
+  writeTechnicalEvidence("user-b", true, storage);
+  writeTechnicalEvidence("user-a", false, storage);
+  assert.equal(readTechnicalEvidence("user-a", storage), false);
+  assert.equal(readTechnicalEvidence("user-b", storage), true);
+  assert.ok(storage.map.has(technicalEvidenceKey("user-b")));
+  assert.ok(!storage.map.has(technicalEvidenceKey("user-a")));
+});
+
+test("drawer keyboard rules close on Esc and trap Tab at both ends", () => {
+  assert.deepEqual(dialogKeyAction({ key: "Escape" }, 0, 3), { type: "close" });
+  assert.deepEqual(dialogKeyAction({ key: "Escape" }, 2, 3), { type: "close" });
+  assert.deepEqual(dialogKeyAction({ key: "Tab" }, 2, 3), { type: "focus", index: 0 });
+  assert.deepEqual(dialogKeyAction({ key: "Tab", shiftKey: true }, 0, 3), { type: "focus", index: 2 });
+  assert.equal(dialogKeyAction({ key: "Tab" }, 0, 3), null);
+  assert.equal(dialogKeyAction({ key: "Tab" }, 1, 3), null);
+  assert.equal(dialogKeyAction({ key: "Tab", shiftKey: true }, 1, 3), null);
+  assert.equal(dialogKeyAction({ key: "Tab", shiftKey: true }, 2, 3), null);
+  assert.deepEqual(dialogKeyAction({ key: "Tab" }, -1, 3), { type: "focus", index: 0 });
+  assert.deepEqual(dialogKeyAction({ key: "Tab", shiftKey: true }, -1, 3), { type: "focus", index: 2 });
+  assert.equal(dialogKeyAction({ key: "Tab" }, 0, 0), null);
+  assert.equal(dialogKeyAction({ key: "Enter" }, 0, 3), null);
 });

@@ -9,9 +9,10 @@ import { ApiError, apiFetch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
 import { notifyNotificationsChanged } from "@/lib/notifications";
+import { readTechnicalEvidence, writeTechnicalEvidence } from "@/lib/preferences";
 import { usePendingProposals } from "@/lib/proposals";
 import type { AgentConfig, Workspace, WorkspaceInvitation, WorkspaceMember } from "@/lib/types";
-import { formatDate, timeAgo } from "@/lib/utils";
+import { cn, formatDate, timeAgo } from "@/lib/utils";
 
 export default function SettingsPage() {
   const { user, activeWorkspace, refreshMe, logout } = useAuth();
@@ -30,11 +31,23 @@ export default function SettingsPage() {
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
   const [respondingId, setRespondingId] = useState<string | null>(null);
+  const [technicalEvidence, setTechnicalEvidence] = useState(false);
 
   useEffect(() => {
     setName(activeWorkspace?.name || "");
     setDescription(activeWorkspace?.description || "");
   }, [activeWorkspace]);
+
+  useEffect(() => {
+    setTechnicalEvidence(user?.id ? readTechnicalEvidence(user.id) : false);
+  }, [user?.id]);
+
+  function toggleTechnicalEvidence() {
+    if (!user?.id) return;
+    const next = !technicalEvidence;
+    setTechnicalEvidence(next);
+    writeTechnicalEvidence(user.id, next);
+  }
 
   const myRole = members?.find((m) => m.user_id === user?.id)?.role || "member";
   const canEdit = myRole === "owner" || myRole === "admin";
@@ -132,7 +145,23 @@ export default function SettingsPage() {
     <div>
       <PageHeader title="Workspace settings" description="Manage the active workspace, members, your profile and the AI assistant." />
 
-      <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+      <nav aria-label="Settings sections" className="mb-5 flex flex-wrap items-center gap-1.5">
+        {[
+          { href: "#workspace-profile", label: "Workspace & profile" },
+          { href: "#ai-assistant", label: "AI assistant" },
+          { href: "#members-access", label: "Members & access" },
+        ].map((item) => (
+          <a
+            key={item.href}
+            href={item.href}
+            className="inline-flex h-7 items-center rounded-lg border border-border bg-surface px-2.5 text-[11.5px] font-medium text-muted shadow-card transition-colors hover:border-border-strong hover:text-foreground"
+          >
+            {item.label}
+          </a>
+        ))}
+      </nav>
+
+      <div className="grid grid-cols-1 gap-x-4 gap-y-5 xl:grid-cols-2">
         {!myInvitationsLoading && myInvitations && myInvitations.length > 0 && (
           <Card className="xl:col-span-2">
             <CardHeader
@@ -166,6 +195,11 @@ export default function SettingsPage() {
             </ul>
           </Card>
         )}
+
+        <div id="workspace-profile" className="flex scroll-mt-20 flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2 xl:col-span-2">
+          <h2 className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">Workspace & profile</h2>
+          <p className="text-[11px] text-muted">Organization identity and your signed-in account</p>
+        </div>
 
         <Card>
           <CardHeader
@@ -221,7 +255,12 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        <Card>
+        <div id="ai-assistant" className="flex scroll-mt-20 flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2 pt-1 xl:col-span-2">
+          <h2 className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">AI assistant</h2>
+          <p className="text-[11px] text-muted">Agent mode, model connection and approval safety rules</p>
+        </div>
+
+        <Card className="xl:col-span-2">
           <CardHeader
             title={
               <span className="flex items-center gap-2">
@@ -230,40 +269,79 @@ export default function SettingsPage() {
             }
             description="Agent configuration for this deployment"
           />
-          <div className="space-y-3 p-5 text-sm">
+          <div className="p-5 text-sm">
             {!config ? (
               <Skeleton className="h-28" />
             ) : (
-              <>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Badge color={config.llm_enabled ? "rgb(var(--success))" : "rgb(var(--warning))"} bg={config.llm_enabled ? "rgb(var(--success) / 0.14)" : "rgb(var(--warning) / 0.14)"} dot>
-                    {config.llm_enabled ? `LLM mode · ${config.model}` : "Offline rule-based mode"}
-                  </Badge>
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge color={config.llm_enabled ? "rgb(var(--success))" : "rgb(var(--warning))"} bg={config.llm_enabled ? "rgb(var(--success) / 0.14)" : "rgb(var(--warning) / 0.14)"} dot>
+                      {config.llm_enabled ? `LLM mode · ${config.model}` : "Offline rule-based mode"}
+                    </Badge>
+                  </div>
+                  <p className="max-w-2xl text-xs leading-relaxed text-muted">
+                    {config.llm_enabled
+                      ? "Gemini is connected. The LangGraph agent uses LLM intent classification, tool planning and response writing. Project facts still come only from tools, and every consequential action needs your approval."
+                      : "No Gemini key is configured on the backend, so the agent runs in its documented offline mode: intent, tool selection and answers come from deterministic rules over real database data. Set GEMINI_API_KEY on the backend and restart it to enable the LLM."}
+                  </p>
                 </div>
-                <p className="text-xs leading-relaxed text-muted">
-                  {config.llm_enabled
-                    ? "Gemini is connected. The LangGraph agent uses LLM intent classification, tool planning and response writing. Project facts still come only from tools, and every consequential action needs your approval."
-                    : "No Gemini key is configured on the backend, so the agent runs in its documented offline mode: intent, tool selection and answers come from deterministic rules over real database data. Set GEMINI_API_KEY on the backend and restart it to enable the LLM."}
-                </p>
-                <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-surface-2/50 px-3.5 py-2.5 text-xs">
-                  <span className="text-muted">AI proposals waiting for approval</span>
-                  <Badge
-                    color={pendingProposalCount > 0 ? "rgb(var(--warning))" : "rgb(var(--muted))"}
-                    bg={pendingProposalCount > 0 ? "rgb(var(--warning) / 0.14)" : "rgb(var(--muted) / 0.14)"}
-                  >
-                    {pendingProposalCount}
-                  </Badge>
+                <div className="space-y-2.5 text-xs">
+                  <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-subtle px-3.5 py-3">
+                    <div className="min-w-0">
+                      <p id="technical-evidence-label" className="font-semibold text-foreground">
+                        Technical evidence
+                      </p>
+                      <p id="technical-evidence-hint" className="mt-1 leading-relaxed text-muted">
+                        Show the full evidence inspector in the AI assistant: pre-resolution plan, resolved arguments and raw tool results. Off by default. Saved for your account on this browser.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={technicalEvidence}
+                      aria-labelledby="technical-evidence-label"
+                      aria-describedby="technical-evidence-hint"
+                      onClick={toggleTechnicalEvidence}
+                      className={cn(
+                        "relative mt-0.5 inline-flex h-5 w-9 shrink-0 items-center rounded-full border border-transparent transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:ring-offset-2 focus-visible:ring-offset-background",
+                        technicalEvidence ? "bg-primary" : "bg-surface-3"
+                      )}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          "inline-block h-4 w-4 rounded-full bg-white shadow-sm transition-transform",
+                          technicalEvidence ? "translate-x-[18px]" : "translate-x-0.5"
+                        )}
+                      />
+                    </button>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 rounded-lg border border-border bg-subtle px-3.5 py-3">
+                    <span className="text-muted">AI proposals waiting for approval</span>
+                    <Badge
+                      color={pendingProposalCount > 0 ? "rgb(var(--warning))" : "rgb(var(--muted))"}
+                      bg={pendingProposalCount > 0 ? "rgb(var(--warning) / 0.14)" : "rgb(var(--muted) / 0.14)"}
+                    >
+                      {pendingProposalCount}
+                    </Badge>
+                  </div>
+                  <div className="rounded-lg border border-border bg-subtle px-3.5 py-3">
+                    <p className="font-semibold text-foreground">Human approval is always required</p>
+                    <p className="mt-1 leading-relaxed text-muted">create_task and update_task only create proposals. Nothing changes in the database until you approve, and approvals expire automatically after 24 hours.</p>
+                  </div>
                 </div>
-                <div className="rounded-xl border border-border/80 bg-surface-2/50 px-3.5 py-2.5 text-xs">
-                  <p className="font-medium text-foreground">Human approval is always required</p>
-                  <p className="mt-1 text-muted">create_task and update_task only create proposals. Nothing changes in the database until you approve, and approvals expire automatically after 24 hours.</p>
-                </div>
-              </>
+              </div>
             )}
           </div>
         </Card>
 
-        <Card>
+        <div id="members-access" className="flex scroll-mt-20 flex-wrap items-baseline justify-between gap-2 border-b border-border pb-2 pt-1 xl:col-span-2">
+          <h2 className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">Members & access</h2>
+          <p className="text-[11px] text-muted">Invite people, review pending invitations and manage roles</p>
+        </div>
+
+        <Card className="xl:col-span-2">
           <CardHeader
             title={
               <span className="flex items-center gap-2">
@@ -272,13 +350,13 @@ export default function SettingsPage() {
             }
             description="People with access to this workspace. Only the owner can change roles."
           />
-          <div className="p-3">
+          <div className="p-4">
             {canEdit && (
-              <form onSubmit={addMember} className="mb-2 rounded-xl border border-border/70 bg-surface-2/40 p-3">
-                <label htmlFor="add-member-email" className="text-xs font-medium text-muted">
-                  Add member by email
+              <form onSubmit={addMember} className="mb-3 rounded-lg border border-border bg-subtle p-3.5">
+                <label htmlFor="add-member-email" className="text-[12px] font-semibold text-foreground-2">
+                  Invite a member by email
                 </label>
-                <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
+                <div className="mt-2 flex flex-col gap-2 sm:flex-row">
                   <Input
                     id="add-member-email"
                     type="email"
@@ -292,7 +370,7 @@ export default function SettingsPage() {
                     className="flex-1"
                   />
                   <Button type="submit" variant="secondary" loading={adding}>
-                    <UserPlus className="h-4 w-4" /> Add member
+                    <UserPlus className="h-4 w-4" /> Send invitation
                   </Button>
                 </div>
                 {addError && (
@@ -306,9 +384,9 @@ export default function SettingsPage() {
               </form>
             )}
             {invitations && invitations.length > 0 && (
-              <div className="mb-2 rounded-xl border border-warning/30 bg-warning/10 p-3">
+              <div className="mb-3 rounded-lg border border-warning/30 bg-warning/10 p-3.5">
                 <p className="flex items-center gap-1.5 text-xs font-semibold text-warning">
-                  <Mail className="h-3.5 w-3.5" /> Waiting for approval ({invitations.length})
+                  <Mail className="h-3.5 w-3.5" /> Pending invitations ({invitations.length})
                 </p>
                 <ul className="mt-2 space-y-1.5">
                   {invitations.map((inv) => (
@@ -323,44 +401,53 @@ export default function SettingsPage() {
             {membersLoading && !members ? (
               <Skeleton className="h-32" />
             ) : (
-              <ul className="divide-y divide-border/60">
+              <ul className="divide-y divide-border/70 rounded-lg border border-border">
                 {(members || []).map((m) => (
-                  <li key={m.user_id} className="flex items-center gap-3 px-2 py-2.5">
-                    <Avatar name={m.full_name} color={m.avatar_color} size={30} />
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate text-sm font-medium">
+                  <li key={m.user_id} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-3">
+                    <Avatar name={m.full_name} color={m.avatar_color} size={32} />
+                    <div className="min-w-0 flex-1 basis-40">
+                      <p className="truncate text-[13px] font-medium text-foreground">
                         {m.full_name}
-                        {m.user_id === user?.id && <span className="ml-1.5 text-xs font-normal text-muted">(you)</span>}
+                        {m.user_id === user?.id && <span className="ml-1.5 text-[11px] font-normal text-muted">(you)</span>}
                       </p>
-                      <p className="truncate text-[11px] text-muted">
-                        {m.email} · {m.open_tasks} open tasks
+                      <p className="truncate text-[11.5px] text-muted">
+                        {m.email} · {m.open_tasks} open {m.open_tasks === 1 ? "task" : "tasks"}
                       </p>
                     </div>
-                    <Badge color={m.role === "owner" ? "rgb(var(--primary))" : "rgb(var(--muted))"} bg={m.role === "owner" ? "rgb(var(--primary) / 0.16)" : "rgb(var(--muted) / 0.14)"}>
+                    <Badge
+                      color={m.role === "owner" ? "rgb(var(--primary))" : m.role === "admin" ? "rgb(var(--info))" : "rgb(var(--muted))"}
+                      bg={m.role === "owner" ? "rgb(var(--primary) / 0.14)" : m.role === "admin" ? "rgb(var(--info) / 0.14)" : "rgb(var(--muted) / 0.12)"}
+                      className="capitalize"
+                    >
                       {m.role}
                     </Badge>
-                    {myRole === "owner" && m.role !== "owner" && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => changeRole(m, m.role === "admin" ? "member" : "admin")}
-                        loading={roleChangingId === m.user_id}
-                        disabled={removingId === m.user_id || (roleChangingId !== null && roleChangingId !== m.user_id)}
-                      >
-                        {m.role === "admin" ? "Make member" : "Make admin"}
-                      </Button>
-                    )}
-                    {canEdit && m.role !== "owner" && (
-                      <button
-                        onClick={() => removeMember(m)}
-                        disabled={removingId === m.user_id || roleChangingId === m.user_id}
-                        className="rounded-md p-1.5 text-muted transition hover:bg-danger/10 hover:text-danger disabled:opacity-50"
-                        title="Remove from workspace"
-                        aria-label={`Remove ${m.full_name} from workspace`}
-                      >
-                        <UserMinus className="h-3.5 w-3.5" />
-                      </button>
-                    )}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {myRole === "owner" && m.role !== "owner" && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => changeRole(m, m.role === "admin" ? "member" : "admin")}
+                          loading={roleChangingId === m.user_id}
+                          disabled={removingId === m.user_id || (roleChangingId !== null && roleChangingId !== m.user_id)}
+                        >
+                          {m.role === "admin" ? "Make member" : "Make admin"}
+                        </Button>
+                      )}
+                      {canEdit && m.role !== "owner" && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => removeMember(m)}
+                          disabled={removingId === m.user_id || roleChangingId === m.user_id}
+                          loading={removingId === m.user_id}
+                          className="text-muted hover:bg-danger/10 hover:text-danger"
+                          title="Remove from workspace"
+                          aria-label={`Remove ${m.full_name} from workspace`}
+                        >
+                          {removingId !== m.user_id && <UserMinus className="h-3.5 w-3.5" />} Remove
+                        </Button>
+                      )}
+                    </div>
                   </li>
                 ))}
               </ul>
