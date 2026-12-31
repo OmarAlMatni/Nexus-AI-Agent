@@ -59,6 +59,7 @@ class AgentRunOut(BaseModel):
     tool_results: list[dict[str, Any]] = []
     risk_findings: list[dict[str, Any]] = []
     events: list[dict[str, Any]] = []
+    token_usage: dict[str, Any] = {}
     final_response: str | None = None
     error: str | None = None
     started_at: datetime

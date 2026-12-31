@@ -3,26 +3,23 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { apiFetch, getWorkspaceId } from "./api";
 import { useAuth } from "./auth";
+import { STATUS_META, type StatusMeta } from "./status";
 import type { Proposal, ProposalStatus } from "./types";
 
 export const PROPOSALS_CHANGED_EVENT = "nexus-proposals-changed";
 
-export interface ProposalStatusMeta {
-  label: string;
-  color: string;
-  bg: string;
-}
+export type ProposalStatusMeta = StatusMeta;
 
-/** Single source of truth for proposal status labels and colors. */
-export const PROPOSAL_STATUS_META: Record<ProposalStatus, ProposalStatusMeta> = {
-  pending: { label: "Pending approval", color: "rgb(var(--warning))", bg: "rgb(var(--warning) / 0.14)" },
-  approved: { label: "Approved", color: "rgb(var(--blue))", bg: "rgb(var(--blue) / 0.12)" },
-  executed: { label: "Executed", color: "rgb(var(--success))", bg: "rgb(var(--success) / 0.14)" },
-  rejected: { label: "Rejected", color: "rgb(var(--muted))", bg: "rgb(var(--muted) / 0.14)" },
-  expired: { label: "Expired", color: "rgb(var(--muted))", bg: "rgb(var(--muted) / 0.14)" },
-  stale: { label: "Stale", color: "rgb(var(--danger))", bg: "rgb(var(--danger) / 0.14)" },
-  failed: { label: "Failed", color: "rgb(var(--danger))", bg: "rgb(var(--danger) / 0.14)" },
-};
+/** Proposal badges render from the single shared status map. */
+export const PROPOSAL_STATUS_META = {
+  pending: STATUS_META.pending,
+  approved: STATUS_META.approved,
+  executed: STATUS_META.executed,
+  rejected: STATUS_META.rejected,
+  expired: STATUS_META.expired,
+  stale: STATUS_META.stale,
+  failed: STATUS_META.failed,
+} satisfies Record<ProposalStatus, ProposalStatusMeta>;
 
 export function proposalStatusMeta(status: string): ProposalStatusMeta {
   return PROPOSAL_STATUS_META[status as ProposalStatus] || PROPOSAL_STATUS_META.pending;

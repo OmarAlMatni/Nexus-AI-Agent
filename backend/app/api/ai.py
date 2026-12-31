@@ -62,6 +62,7 @@ def _run_out(run: AgentRun) -> AgentRunOut:
         tool_results=run.tool_results or [],
         risk_findings=run.risk_findings or [],
         events=run.events or [],
+        token_usage=run.token_usage or {},
         final_response=run.final_response,
         error=run.error,
         started_at=run.started_at,

@@ -323,12 +323,16 @@ export interface AgentRun {
   status: string;
   intent: string | null;
   mode: string;
+  grounding?: string;
+  grounding_violations?: string[];
+  prompt_version?: string | null;
   model: string | null;
   plan: Record<string, any>;
   tool_calls: Record<string, any>[];
   tool_results: Record<string, any>[];
   risk_findings: HealthFinding[];
   events: AgentEvent[];
+  token_usage?: Record<string, any> | null;
   final_response: string | null;
   error: string | null;
   started_at: string;

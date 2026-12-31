@@ -25,12 +25,13 @@ import {
 } from "lucide-react";
 import { PageHeader } from "@/components/page-header";
 import { ProposalCard } from "@/components/proposal-card";
+import { RunEvidence } from "@/components/run-evidence";
 import { SourceBadge } from "@/components/risk";
 import { Badge, Button, Card, EmptyState, Select, Skeleton, Textarea } from "@/components/ui";
 import { ApiError, apiFetch, streamChat } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import { notifyProposalsChanged, useProposalRefresh } from "@/lib/proposals";
-import type { AgentConfig, AgentEvent, AgentMessage, Conversation, ConversationDetail, HealthFinding, Project, Proposal } from "@/lib/types";
+import type { AgentConfig, AgentEvent, AgentMessage, AgentRun, Conversation, ConversationDetail, HealthFinding, Project, Proposal } from "@/lib/types";
 import { cn, formatDate, timeAgo } from "@/lib/utils";
 
 interface LiveStep {
@@ -201,6 +202,7 @@ export default function AiPage() {
 
   const [conversationId, setConversationId] = useState<string | null>(null);
   const [messages, setMessages] = useState<UiMessage[]>([]);
+  const [runs, setRuns] = useState<AgentRun[]>([]);
   const [loadingConversation, setLoadingConversation] = useState(false);
   const [conversationProjectId, setConversationProjectId] = useState<string | null>(null);
   const [newChatProjectId, setNewChatProjectId] = useState<string | null>(null);
@@ -225,6 +227,11 @@ export default function AiPage() {
     for (const p of proposals) map[p.id] = p;
     return map;
   }, [proposals]);
+  const runMap = useMemo(() => {
+    const map: Record<string, AgentRun> = {};
+    for (const r of runs) map[r.id] = r;
+    return map;
+  }, [runs]);
 
   const loadConversation = useCallback(async (id: string) => {
     setLoadingConversation(true);
@@ -233,12 +240,14 @@ export default function AiPage() {
       const detail = await apiFetch<ConversationDetail>(`/ai/conversations/${id}`);
       setConversationId(id);
       setMessages(detail.messages);
+      setRuns(Array.isArray(detail.runs) ? detail.runs : []);
       setConversationProjectId(detail.conversation.project_id);
       setLive(null);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Could not load the conversation.");
       setConversationId(null);
       setMessages([]);
+      setRuns([]);
     } finally {
       setLoadingConversation(false);
     }
@@ -279,6 +288,7 @@ export default function AiPage() {
   function startNewChat(projectId?: string | null) {
     setConversationId(null);
     setMessages([]);
+    setRuns([]);
     setLive(null);
     setError(null);
     setInput("");
@@ -457,6 +467,7 @@ export default function AiPage() {
           try {
             const detail = await apiFetch<ConversationDetail>(`/ai/conversations/${finalId}`);
             setMessages(detail.messages);
+            setRuns(Array.isArray(detail.runs) ? detail.runs : []);
             setConversationId(finalId);
             setConversationProjectId(detail.conversation.project_id);
           } catch {
@@ -493,6 +504,7 @@ export default function AiPage() {
       try {
         const detail = await apiFetch<ConversationDetail>(`/ai/conversations/${id}`);
         setMessages(detail.messages);
+        setRuns(Array.isArray(detail.runs) ? detail.runs : []);
       } catch {
         /* ignore */
       }
@@ -626,6 +638,7 @@ export default function AiPage() {
                   );
                 }
                 const steps = timelineFromEvents(m.events || []);
+                const run = m.run_id ? runMap[m.run_id] : undefined;
                 const proposalIds = Array.from(new Set((m.events || []).filter((e) => e.type === "proposal" && e.proposal?.id).map((e) => e.proposal.id as string)));
                 const findingEvents = (m.events || []).filter((e) => e.type === "findings");
                 const lastFindings = findingEvents.length ? findingEvents[findingEvents.length - 1] : null;
@@ -636,7 +649,8 @@ export default function AiPage() {
                     </div>
                     <div className="flex min-w-0 flex-1 flex-col gap-2.5">
                       {m.streaming && live && <Timeline steps={live.steps} live />}
-                      {!m.streaming && steps.length > 0 && <Timeline steps={steps} live={false} />}
+                      {!m.streaming && run && <RunEvidence run={run} />}
+                      {!m.streaming && !run && steps.length > 0 && <Timeline steps={steps} live={false} />}
 
                       {m.content ? (
                         <div className="rounded-xl border border-border bg-surface px-3.5 py-3">
