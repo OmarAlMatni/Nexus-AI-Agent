@@ -21,7 +21,6 @@ import {
   ShieldAlert,
   Sparkles,
   Trash2,
-  Wrench,
   X,
   XCircle,
 } from "lucide-react";
@@ -30,7 +29,7 @@ import { PageHeader } from "@/components/page-header";
 import { ProposalCard } from "@/components/proposal-card";
 import { RunHeader, RunSourceLine } from "@/components/run-evidence";
 import { SourceBadge } from "@/components/risk";
-import { Badge, Button, Card, EmptyState, Select, Skeleton, Textarea } from "@/components/ui";
+import { Badge, Button, Card, Select, Skeleton, Textarea } from "@/components/ui";
 import { ApiError, apiFetch, streamChat } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { useApi } from "@/lib/hooks";
@@ -232,7 +231,7 @@ export default function AiPage() {
   const [live, setLive] = useState<LiveState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [convList, setConvList] = useState<Conversation[]>([]);
-  const [sideOpen, setSideOpen] = useState(false);
+  const [sideOpen, setSideOpen] = useState(true);
   const [technicalEvidence, setTechnicalEvidence] = useState(false);
   const [evidenceRunId, setEvidenceRunId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -545,6 +544,9 @@ export default function AiPage() {
   const projectOptions = projects || [];
   const pendingInThread = proposals.filter((p) => p.status === "pending" && p.conversation_id === (conversationId || "") );
   const activeConversation = convList.find((c) => c.id === conversationId);
+  const contextProjectName = currentContextProject ? projectOptions.find((p) => p.id === currentContextProject)?.name || activeConversation?.project_name || "Project" : null;
+  const contextLabel = contextProjectName ? `Context: ${contextProjectName}` : "Context: auto";
+  const contextTitle = contextProjectName ? contextLabel : "Context: auto (nearest deadline project)";
   const online = config?.llm_enabled;
   const evidenceRun = evidenceRunId ? runMap[evidenceRunId] || null : null;
 
@@ -554,25 +556,20 @@ export default function AiPage() {
         title="AI Assistant"
         description="Answers from your real projects, tasks and team data. Nothing changes until you approve a proposal."
         actions={
-          <>
-            {config && (
-              <Badge color={online ? "rgb(var(--success))" : "rgb(var(--warning))"} bg={online ? "rgb(var(--success) / 0.12)" : "rgb(var(--warning) / 0.12)"} dot>
-                {online ? `LLM mode · ${config.model}` : "Offline rule-based mode"}
-              </Badge>
-            )}
-            <Button variant="secondary" onClick={() => startNewChat(newChatProjectId)}>
-              <Plus className="h-3.5 w-3.5" /> New conversation
-            </Button>
-          </>
+          config ? (
+            <Badge color={online ? "rgb(var(--success))" : "rgb(var(--warning))"} bg={online ? "rgb(var(--success) / 0.12)" : "rgb(var(--warning) / 0.12)"} dot>
+              {online ? `LLM mode · ${config.model}` : "Offline rule-based mode"}
+            </Badge>
+          ) : undefined
         }
       />
 
-      <div className={cn("grid grid-cols-1 gap-3.5 xl:grid-cols-[196px_minmax(0,1fr)]", sideOpen && "xl:grid-cols-[196px_minmax(0,1fr)_270px]")}>
+      <div className={cn("grid grid-cols-1 gap-3.5 xl:grid-cols-[218px_minmax(0,1fr)]", sideOpen && "xl:grid-cols-[218px_minmax(0,1fr)_262px]")}>
         {/* Conversations */}
         <Card className="flex max-h-[196px] flex-col overflow-hidden xl:max-h-[calc(100vh-164px)]">
           <div className="flex items-center justify-between border-b border-border px-3 py-2.5">
-            <span className="text-[11px] font-semibold uppercase tracking-[0.07em] text-muted">History</span>
-            <button onClick={() => startNewChat()} title="New conversation" aria-label="New conversation" className="inline-flex h-6 items-center gap-1 rounded-md border border-border bg-surface px-1.5 text-[10.5px] font-medium text-foreground-2 transition hover:border-border-strong hover:bg-surface-2">
+            <span className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">Conversations</span>
+            <button onClick={() => startNewChat(newChatProjectId)} title="New conversation" aria-label="New conversation" className="inline-flex h-7 items-center gap-1 rounded-lg border border-border-strong bg-surface px-2 text-[11.5px] font-medium text-foreground shadow-card transition hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35">
               <Plus className="h-3 w-3" /> New
             </button>
           </div>
@@ -592,7 +589,7 @@ export default function AiPage() {
                   </button>
                   <button
                     onClick={() => deleteConversation(c.id)}
-                    className="mt-1.5 hidden rounded p-1 text-muted hover:bg-danger/10 hover:text-danger group-hover:block"
+                    className="mt-1.5 hidden rounded p-1 text-muted hover:bg-danger/10 hover:text-danger focus-visible:block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/40 group-hover:block group-focus-within:block"
                     title="Delete conversation"
                     aria-label={`Delete conversation ${c.title}`}
                   >
@@ -607,11 +604,10 @@ export default function AiPage() {
         {/* Chat */}
         <Card className="flex min-h-[600px] min-w-0 flex-col overflow-hidden xl:h-[calc(100vh-164px)]">
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-border bg-surface px-4 py-3">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-[140px] flex-1">
               <p className="truncate text-[13px] font-semibold tracking-[-0.015em]">{activeConversation?.title || "New conversation"}</p>
-              <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted">
-                <span className="h-1.5 w-1.5 rounded-full bg-success" aria-hidden="true" />
-                {currentContextProject ? `Context: ${projectOptions.find((p) => p.id === currentContextProject)?.name || activeConversation?.project_name || "Project"}` : "Context: auto (nearest deadline project)"}
+              <p className="mt-0.5 truncate text-[11px] text-muted" title={contextTitle}>
+                {contextLabel}
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-1.5">
@@ -629,7 +625,7 @@ export default function AiPage() {
                 aria-expanded={sideOpen}
                 aria-controls="ai-support-panel"
                 className={cn(
-                  "hidden h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors xl:inline-flex",
+                  "inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[11.5px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35",
                   sideOpen ? "border-primary/40 bg-primary-muted text-primary" : "border-border bg-surface text-muted hover:border-border-strong hover:text-foreground"
                 )}
                 title={sideOpen ? "Hide guidance panel" : "Show guidance and approvals"}
@@ -643,7 +639,7 @@ export default function AiPage() {
             </div>
           </div>
 
-          <div ref={scrollRef} className="flex flex-1 flex-col gap-4 overflow-y-auto bg-background/30 px-4 py-5">
+          <div ref={scrollRef} className="flex flex-1 flex-col gap-4 overflow-y-auto bg-surface px-4 py-5">
             {loadingConversation ? (
               <div className="space-y-4">
                 <Skeleton className="ml-auto h-12 w-2/3" />
@@ -658,7 +654,7 @@ export default function AiPage() {
                 <p className="mt-1.5 max-w-md text-[12.5px] leading-relaxed text-muted">
                   Answers come from your real projects, tasks and team data. I can analyze progress and risks, suggest priorities and prepare task changes — but I never change data without your approval.
                 </p>
-                <p className="mt-5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Suggested questions{currentContextProject ? " · current project" : ""}</p>
+                <p className="mt-5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">Suggested questions{currentContextProject ? " · current project" : ""}</p>
                 <div className="mt-2.5 grid w-full max-w-xl grid-cols-1 gap-2 sm:grid-cols-2">
                   {(config?.suggested_questions || []).slice(0, 6).map((q) => (
                     <button key={q} onClick={() => void send(q)} className="group flex items-start gap-2 rounded-lg border border-border bg-surface px-3 py-2.5 text-left text-xs leading-snug text-foreground-2 shadow-card transition hover:border-primary/35 hover:bg-surface-2 hover:text-foreground">
@@ -710,9 +706,6 @@ export default function AiPage() {
 
                       {m.content ? (
                         <div className="rounded-xl border border-border bg-surface px-4 py-3.5 shadow-card">
-                          {!m.streaming && run && (
-                            <p className="mb-2 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Nexus answer</p>
-                          )}
                           <Markdown content={m.content} />
                           {m.streaming && <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse-dot rounded-sm bg-primary align-middle" />}
                         </div>
@@ -736,7 +729,7 @@ export default function AiPage() {
                       })}
 
                       {!m.streaming && m.created_at && (
-                        <p className="px-0.5 text-[10.5px] text-faint">
+                        <p className="px-0.5 text-[11px] text-muted">
                           {timeAgo(m.created_at)}
                           {isLastAssistant && live?.mode ? ` · ${live.mode}` : ""}
                         </p>
@@ -768,7 +761,7 @@ export default function AiPage() {
               e.preventDefault();
               void send(input);
             }}
-            className={cn("bg-surface px-3.5 pb-3.5 pt-3", pendingInThread.length === 0 && "border-t border-border")}
+            className="border-t border-border bg-subtle/50 px-3.5 pb-3.5 pt-3"
           >
             <div className="flex items-end gap-2 rounded-xl border border-border-strong bg-surface p-1.5 shadow-card transition focus-within:border-primary focus-within:ring-2 focus-within:ring-primary/15">
               <Textarea
@@ -780,7 +773,7 @@ export default function AiPage() {
                     void send(input);
                   }
                 }}
-                placeholder="Ask about your projects, or ask the agent to create or update a task…"
+                placeholder="Ask about your projects…"
                 className="max-h-40 min-h-[40px] flex-1 border-0 bg-transparent px-2 py-1.5 text-xs shadow-none focus:ring-0"
                 rows={1}
                 maxLength={4000}
@@ -800,10 +793,10 @@ export default function AiPage() {
 
         {/* Supporting panel — collapsible */}
         {sideOpen && (
-        <div id="ai-support-panel" className="hidden max-h-[calc(100vh-164px)] flex-col gap-3 overflow-y-auto xl:flex">
+        <div id="ai-support-panel" className="flex flex-col gap-3 xl:max-h-[calc(100vh-164px)] xl:overflow-y-auto">
           <div className="flex items-center justify-between px-0.5">
-            <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-faint">Conversation tools</span>
-            <button type="button" onClick={() => setSideOpen(false)} className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-foreground" aria-label="Hide guidance panel">
+            <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">Conversation tools</span>
+            <button type="button" onClick={() => setSideOpen(false)} className="rounded-md p-1 text-muted transition hover:bg-surface-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35" aria-label="Hide guidance panel">
               <X className="h-3.5 w-3.5" />
             </button>
           </div>

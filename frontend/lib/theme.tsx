@@ -13,7 +13,7 @@ function applyTheme(theme: Theme) {
   root.classList.toggle("dark", theme === "dark");
   root.style.colorScheme = theme;
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", theme === "dark" ? "#0F1013" : "#F6F6F3");
+  if (meta) meta.setAttribute("content", theme === "dark" ? "#090B10" : "#F6F7F9");
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -52,43 +52,49 @@ export function useTheme() {
   return ctx;
 }
 
-export const CHART_SERIES = {
-  primary: "#3D5AD4",
-  warning: "#A86405",
-  danger: "#B9382C",
-  success: "#1C7C58",
-  blue: "#2C6BCB",
-};
-
 const DARK_CHART = {
-  grid: "#2A2D34",
-  tick: "#8C929B",
-  label: "#E9EBEE",
-  track: "#1F2126",
-  cursor: { fill: "rgba(255,255,255,0.035)" },
+  grid: "#222A38",
+  tick: "#94A0B0",
+  label: "#E8ECF3",
+  track: "#181E29",
+  cursor: { fill: "rgba(255,255,255,0.04)" },
+  series: {
+    primary: "#7C92FF",
+    warning: "#E9AB50",
+    danger: "#EE7476",
+    success: "#48C294",
+    blue: "#78A6F8",
+  },
   tooltip: {
-    background: "#17191D",
-    border: "1px solid #2A2D34",
+    background: "#11151D",
+    border: "1px solid #232B3A",
     borderRadius: 8,
     fontSize: 12,
-    color: "#E9EBEE",
-    boxShadow: "0 10px 28px rgba(0,0,0,0.5)",
+    color: "#E8ECF3",
+    boxShadow: "0 16px 40px rgba(0,0,0,0.6)",
   },
 };
 
 const LIGHT_CHART = {
-  grid: "#E3E3DE",
-  tick: "#6C7178",
-  label: "#17191C",
-  track: "#E8E8E3",
-  cursor: { fill: "rgba(20,24,31,0.035)" },
+  grid: "#E4E8EE",
+  tick: "#5C6572",
+  label: "#11151C",
+  track: "#EEF1F5",
+  cursor: { fill: "rgba(15,23,42,0.035)" },
+  series: {
+    primary: "#3752CD",
+    warning: "#A6630A",
+    danger: "#BE342C",
+    success: "#187A58",
+    blue: "#2766C7",
+  },
   tooltip: {
     background: "#FFFFFF",
-    border: "1px solid #E3E3DE",
+    border: "1px solid #E1E5EB",
     borderRadius: 8,
     fontSize: 12,
-    color: "#17191C",
-    boxShadow: "0 8px 24px rgba(20,24,31,0.08)",
+    color: "#11151C",
+    boxShadow: "0 12px 30px rgba(15,23,42,0.1)",
   },
 };
 

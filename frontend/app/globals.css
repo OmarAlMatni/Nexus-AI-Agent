@@ -4,54 +4,54 @@
 
 :root {
   color-scheme: light;
-  --background: 244 244 241;
+  --background: 246 247 249;
   --surface: 255 255 255;
-  --surface-2: 245 245 242;
-  --surface-3: 233 233 228;
-  --subtle: 249 249 247;
-  --border: 222 223 218;
-  --border-strong: 205 207 201;
-  --primary: 61 90 212;
-  --primary-hover: 50 75 184;
-  --primary-muted: 238 241 252;
-  --success: 28 124 88;
-  --warning: 160 96 5;
-  --danger: 185 56 44;
-  --info: 44 107 203;
-  --blue: 44 107 203;
+  --surface-2: 241 243 246;
+  --surface-3: 226 230 236;
+  --subtle: 249 250 251;
+  --border: 225 229 235;
+  --border-strong: 200 207 217;
+  --primary: 55 82 205;
+  --primary-hover: 45 68 176;
+  --primary-muted: 236 240 253;
+  --success: 24 122 88;
+  --warning: 156 94 8;
+  --danger: 190 52 44;
+  --info: 39 102 199;
+  --blue: 39 102 199;
   --on-accent: 255 255 255;
-  --muted: 98 104 113;
-  --faint: 145 150 158;
-  --foreground: 21 23 27;
-  --foreground-2: 57 62 70;
-  --shadow-card: 0 1px 2px rgba(20, 24, 31, 0.04), 0 1px 1px rgba(20, 24, 31, 0.02);
-  --shadow-pop: 0 10px 28px rgba(20, 24, 31, 0.09), 0 1px 3px rgba(20, 24, 31, 0.05);
+  --muted: 92 101 114;
+  --faint: 128 138 152;
+  --foreground: 17 21 28;
+  --foreground-2: 52 60 72;
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.05), 0 1px 1px rgba(15, 23, 42, 0.03);
+  --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06);
 }
 
 .dark {
   color-scheme: dark;
-  --background: 13 14 17;
-  --surface: 22 24 28;
-  --surface-2: 31 33 39;
-  --surface-3: 45 48 55;
-  --subtle: 17 19 22;
-  --border: 43 46 53;
-  --border-strong: 62 66 75;
-  --primary: 126 147 245;
-  --primary-hover: 147 165 248;
-  --primary-muted: 35 43 72;
-  --success: 76 191 150;
-  --warning: 228 168 76;
-  --danger: 236 116 104;
-  --info: 114 158 238;
-  --blue: 114 158 238;
-  --on-accent: 13 14 17;
-  --muted: 146 152 162;
-  --faint: 102 107 116;
-  --foreground: 235 237 240;
-  --foreground-2: 194 199 206;
-  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-pop: 0 12px 30px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.4);
+  --background: 9 11 16;
+  --surface: 17 21 29;
+  --surface-2: 24 30 41;
+  --surface-3: 34 42 56;
+  --subtle: 13 16 23;
+  --border: 35 43 58;
+  --border-strong: 54 65 84;
+  --primary: 124 146 255;
+  --primary-hover: 146 165 255;
+  --primary-muted: 29 39 74;
+  --success: 72 194 148;
+  --warning: 233 171 80;
+  --danger: 238 116 118;
+  --info: 120 166 248;
+  --blue: 120 166 248;
+  --on-accent: 9 11 16;
+  --muted: 148 159 176;
+  --faint: 106 117 134;
+  --foreground: 232 236 243;
+  --foreground-2: 185 195 211;
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  --shadow-pop: 0 16px 40px rgba(0, 0, 0, 0.6), 0 2px 6px rgba(0, 0, 0, 0.45);
 }
 
 html,
@@ -109,16 +109,22 @@ h1 {
 
 @layer components {
   .input {
-    @apply h-9 w-full rounded-lg border border-border-strong bg-surface px-3 text-[13px] text-foreground shadow-[0_1px_1px_rgba(20,24,31,0.02)] transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-muted/70 hover:border-muted/50 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/20 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-70;
+    @apply h-9 w-full rounded-lg border border-border-strong bg-surface px-3 text-[13px] text-foreground shadow-[0_1px_1px_rgba(15,23,42,0.03)] transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-muted/70 hover:border-muted/60 focus:border-primary focus:outline-none focus:ring-2 focus:ring-primary/25 disabled:cursor-not-allowed disabled:bg-surface-2 disabled:opacity-70;
   }
   textarea.input {
     @apply h-auto py-2 leading-relaxed;
   }
   .label {
-    @apply mb-1.5 block text-[10.5px] font-semibold uppercase tracking-[0.07em] text-muted;
+    @apply mb-1.5 block text-[11px] font-semibold uppercase tracking-[0.06em] text-muted;
+  }
+  .badge {
+    color: var(--badge-color, rgb(var(--muted)));
+  }
+  :root:not(.dark) .badge {
+    color: color-mix(in srgb, var(--badge-color, rgb(var(--muted))) 82%, rgb(15 23 42));
   }
   .md {
-    @apply text-[13px] leading-[1.65] text-foreground-2;
+    @apply text-[13.5px] leading-[1.7] text-foreground-2;
   }
   .md p {
     @apply mb-2 last:mb-0;

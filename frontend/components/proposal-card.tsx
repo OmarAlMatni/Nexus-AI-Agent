@@ -32,8 +32,8 @@ function Row({ label, current, proposed }: { label: string; current?: unknown; p
       <div className="flex flex-wrap items-center gap-1.5">
         {current !== undefined && (
           <>
-            <span className="text-[11.5px] text-faint line-through">{humanize(current)}</span>
-            <span className="text-[11px] text-faint">→</span>
+            <span className="text-[11.5px] text-muted line-through">{humanize(current)}</span>
+            <span className="text-[11px] text-muted">→</span>
           </>
         )}
         <span className="rounded bg-primary-muted px-1.5 py-px text-[11.5px] font-medium text-primary">{humanize(proposed)}</span>

@@ -2,23 +2,23 @@
 
 import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Check, ChevronDown, Inbox, Loader2, X } from "lucide-react";
-import { cn, initials } from "@/lib/utils";
+import { cn, initials, inkForColor } from "@/lib/utils";
 
 /* ------------------------------------------------------------------ Button */
 type ButtonVariant = "primary" | "secondary" | "ghost" | "outline" | "danger";
 type ButtonSize = "sm" | "md" | "icon";
 
 const buttonVariants: Record<ButtonVariant, string> = {
-  primary: "bg-primary text-on-accent hover:bg-primary-hover shadow-sm shadow-black/[0.04]",
+  primary: "bg-primary text-on-accent hover:bg-primary-hover shadow-sm shadow-black/[0.06]",
   secondary: "bg-surface text-foreground border border-border-strong hover:bg-surface-2 shadow-sm shadow-black/[0.04]",
   ghost: "text-foreground-2 hover:text-foreground hover:bg-surface-2",
   outline: "border border-border bg-surface text-foreground hover:bg-surface-2 hover:border-border-strong",
   danger: "bg-danger text-on-accent hover:bg-danger/90",
 };
 const buttonSizes: Record<ButtonSize, string> = {
-  sm: "h-7 px-2.5 text-[11.5px] gap-1.5",
-  md: "h-8 px-3.5 text-xs gap-1.5",
-  icon: "h-8 w-8 justify-center",
+  sm: "h-8 px-3 text-xs gap-1.5",
+  md: "h-9 px-3.5 text-[13px] gap-1.5",
+  icon: "h-9 w-9 justify-center",
 };
 
 export function Button({
@@ -72,8 +72,8 @@ export function CardHeader({
   return (
     <div className={cn("flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3.5", className)}>
       <div className="min-w-0">
-        <h3 className="text-[13px] font-semibold tracking-[-0.015em] text-foreground">{title}</h3>
-        {description && <p className="mt-0.5 text-[11.5px] leading-relaxed text-muted">{description}</p>}
+        <h3 className="text-[13.5px] font-semibold tracking-[-0.015em] text-foreground">{title}</h3>
+        {description && <p className="mt-0.5 text-xs leading-relaxed text-muted">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
@@ -142,8 +142,8 @@ export function Badge({
 }) {
   return (
     <span
-      className={cn("inline-flex h-5 items-center gap-[5px] whitespace-nowrap rounded-md px-2 text-[10.5px] font-semibold leading-none tracking-[0.005em]", className)}
-      style={{ color, backgroundColor: bg }}
+      className={cn("badge inline-flex h-5 items-center gap-[5px] whitespace-nowrap rounded-md px-2 text-[11px] font-semibold leading-none tracking-[0.005em]", className)}
+      style={{ "--badge-color": color, backgroundColor: bg } as React.CSSProperties}
       title={title}
     >
       {dot && <span className="h-[5px] w-[5px] shrink-0 rounded-full" style={{ backgroundColor: color }} />}
@@ -155,8 +155,8 @@ export function Badge({
 export function Avatar({ name, color, size = 26, className }: { name?: string | null; color?: string | null; size?: number; className?: string }) {
   return (
     <span
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold text-white", className)}
-      style={{ width: size, height: size, backgroundColor: color || "rgb(var(--primary))", fontSize: Math.max(8, size * 0.38) }}
+      className={cn("inline-flex shrink-0 items-center justify-center rounded-full font-semibold", className)}
+      style={{ width: size, height: size, backgroundColor: color || "rgb(var(--primary))", color: inkForColor(color), fontSize: Math.max(8, size * 0.38) }}
       title={name || undefined}
       aria-label={name || "Unassigned"}
     >
@@ -198,7 +198,7 @@ export function EmptyState({
   return (
     <div className={cn("flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-subtle/70 px-6 py-10 text-center", className)}>
       <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-surface text-muted shadow-card">{icon || <Inbox className="h-5 w-5" />}</div>
-      <p className="text-[13px] font-semibold text-foreground">{title}</p>
+      <p className="text-[13.5px] font-semibold text-foreground">{title}</p>
       {description && <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted">{description}</p>}
       {action && <div className="mt-4">{action}</div>}
     </div>
@@ -255,19 +255,19 @@ export function Dialog({
   if (!open) return null;
   const widths = { sm: "max-w-sm", md: "max-w-lg", lg: "max-w-2xl", xl: "max-w-4xl" };
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/45 p-4 sm:items-center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cn("my-8 w-full animate-scale-in rounded-xl border border-border bg-surface shadow-pop", widths[size])}>
+    <div className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/50 p-4 backdrop-blur-[2px] sm:items-center" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} className={cn("my-8 w-full animate-scale-in rounded-2xl border border-border bg-surface shadow-pop", widths[size])}>
         <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
           <div className="min-w-0">
-            <h2 className="text-[15px] font-semibold tracking-[-0.015em] text-foreground">{title}</h2>
+            <h2 className="text-base font-semibold tracking-[-0.015em] text-foreground">{title}</h2>
             {description && <p className="mt-0.5 text-xs leading-relaxed text-muted">{description}</p>}
           </div>
-          <button onClick={onClose} className="rounded-md p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground" aria-label="Close dialog">
+          <button onClick={onClose} className="rounded-lg p-1.5 text-muted transition hover:bg-surface-2 hover:text-foreground" aria-label="Close dialog">
             <X className="h-4 w-4" />
           </button>
         </div>
         <div className="max-h-[72vh] overflow-y-auto px-5 py-4">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-xl border-t border-border bg-subtle px-5 py-3.5">{footer}</div>}
+        {footer && <div className="flex flex-wrap items-center justify-end gap-2 rounded-b-2xl border-t border-border bg-subtle px-5 py-3.5">{footer}</div>}
       </div>
     </div>
   );
@@ -392,7 +392,7 @@ export function Tab({ value, children }: { value: string; children: React.ReactN
       aria-selected={active}
       onClick={() => ctx?.onChange(value)}
       className={cn(
-        "-mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-[12.5px] font-medium transition-colors duration-150 hover:text-foreground",
+        "-mb-px whitespace-nowrap border-b-2 border-transparent px-3 py-2.5 text-[13px] font-medium transition-colors duration-150 hover:text-foreground",
         active ? "border-primary font-semibold text-foreground" : "text-muted"
       )}
     >
@@ -434,8 +434,8 @@ export function StatCard({
         <p className="text-[11.5px] font-semibold tracking-[0.01em] text-muted">{label}</p>
         {icon && <span className={cn("flex h-7 w-7 shrink-0 items-center justify-center rounded-lg [&_svg]:h-3.5 [&_svg]:w-3.5", tones[tone])}>{icon}</span>}
       </div>
-      <p className="mt-2.5 text-[27px] font-semibold leading-none tracking-[-0.035em] text-foreground tabular-nums">{value}</p>
-      {hint && <p className="mt-2 text-[11.5px] leading-snug text-muted">{hint}</p>}
+      <p className="mt-3 text-[28px] font-semibold leading-none tracking-[-0.035em] text-foreground tabular-nums">{value}</p>
+      {hint && <p className="mt-2 text-xs leading-snug text-muted">{hint}</p>}
     </Card>
   );
 }

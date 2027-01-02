@@ -95,7 +95,7 @@ export default function ActivityPage() {
                 )}
               >
                 {g.label}
-                <span className={cn("rounded px-1 py-px text-[10px] tabular-nums", group === g.value ? "bg-primary/15 font-semibold" : "bg-surface-2")}>{counts[g.value]}</span>
+                <span className={cn("rounded px-1 py-px text-[10px] tabular-nums", group === g.value ? "bg-primary/15 font-semibold text-foreground" : "bg-surface-2")}>{counts[g.value]}</span>
               </button>
             ))}
           </div>

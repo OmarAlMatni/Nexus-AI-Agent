@@ -62,7 +62,7 @@ export function FindingCard({
         <ul className="mt-2 flex-1 space-y-1 text-[11.5px] leading-relaxed text-muted">
           {finding.evidence.map((ev, i) => (
             <li key={i} className="flex gap-2">
-              <span className="mt-[7px] h-[3px] w-[3px] shrink-0 rounded-full bg-faint" />
+              <span className="mt-[7px] h-[3px] w-[3px] shrink-0 rounded-full bg-muted/50" />
               <span className="min-w-0 break-words">{ev}</span>
             </li>
           ))}

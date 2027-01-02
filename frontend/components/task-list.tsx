@@ -78,7 +78,7 @@ export function TaskList({ tasks, onOpenTask, showProject = false, compact = fal
         />
       ) : (
         <div className={compact ? "" : "overflow-hidden rounded-xl border border-border bg-surface shadow-card"}>
-          <div className={cn("hidden gap-2 border-b border-border bg-subtle px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.07em] text-muted md:grid", GRID_COLS)}>
+          <div className={cn("hidden gap-2 border-b border-border bg-subtle px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.07em] text-muted md:grid", compact && "px-4", GRID_COLS)}>
             <span>Task</span>
             <span>Status</span>
             <span>Priority</span>
@@ -96,7 +96,7 @@ export function TaskList({ tasks, onOpenTask, showProject = false, compact = fal
                     onClick={() => onOpenTask(t)}
                     className={cn(
                       "flex w-full flex-wrap items-center gap-x-3 gap-y-1.5 px-3 py-2.5 text-left transition-colors hover:bg-subtle focus-visible:bg-subtle focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary/30 md:grid md:items-center md:gap-x-2",
-                      compact && "px-2 py-2",
+                      compact && "px-4 py-2.5",
                       GRID_COLS
                     )}
                   >

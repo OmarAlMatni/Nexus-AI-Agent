@@ -10,15 +10,15 @@ import { FindingCard, RiskBadge, SourceBadge } from "@/components/risk";
 import { Button, Card, CardHeader, EmptyState, ErrorState, ProgressBar, Skeleton, StatCard } from "@/components/ui";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
-import { CHART_SERIES, useChartTheme } from "@/lib/theme";
+import { useChartTheme } from "@/lib/theme";
 import type { ReportsSummary } from "@/lib/types";
 import { cn, formatDate, RISK_META } from "@/lib/utils";
 
 function SectionLabel({ label, hint }: { label: string; hint?: string }) {
   return (
     <div className="mb-2.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-      <h2 className="text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted">{label}</h2>
-      {hint && <span className="text-[11px] text-faint">{hint}</span>}
+      <h2 className="text-[11px] font-semibold uppercase tracking-[0.09em] text-muted">{label}</h2>
+      {hint && <span className="text-xs text-muted">{hint}</span>}
     </div>
   );
 }
@@ -60,7 +60,7 @@ export default function ReportsPage() {
   const riskData = (["high", "medium", "low"] as const).map((level) => ({
     name: RISK_META[level].label,
     value: data.risk_distribution[level] || 0,
-    color: level === "high" ? CHART_SERIES.danger : level === "medium" ? CHART_SERIES.warning : CHART_SERIES.success,
+    color: level === "high" ? chart.series.danger : level === "medium" ? chart.series.warning : chart.series.success,
   }));
   const totalRisks = riskData.reduce((sum, r) => sum + r.value, 0);
   const workloadData = data.workload.map((w) => ({
@@ -230,15 +230,15 @@ export default function ReportsPage() {
                 <XAxis dataKey="name" tick={{ fill: chart.tick, fontSize: 11 }} axisLine={false} tickLine={false} />
                 <YAxis allowDecimals={false} tick={{ fill: chart.tick, fontSize: 11 }} axisLine={false} tickLine={false} />
                 <Tooltip contentStyle={chart.tooltip} cursor={chart.cursor} />
-                <Bar dataKey="in_progress" name="In progress" stackId="a" fill={CHART_SERIES.warning} barSize={20} />
-                <Bar dataKey="other" name="Other open" stackId="a" fill={CHART_SERIES.primary} />
-                <Bar dataKey="overdue" name="Overdue" stackId="a" fill={CHART_SERIES.danger} radius={[5, 5, 0, 0]} />
+                <Bar dataKey="in_progress" name="In progress" stackId="a" fill={chart.series.warning} barSize={20} />
+                <Bar dataKey="other" name="Other open" stackId="a" fill={chart.series.primary} />
+                <Bar dataKey="overdue" name="Overdue" stackId="a" fill={chart.series.danger} radius={[5, 5, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
             <div className="mt-auto flex flex-wrap items-center gap-x-3.5 gap-y-1.5 border-t border-border/70 px-1 pt-3 text-[10.5px] text-muted">
-              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ backgroundColor: CHART_SERIES.warning }} /> In progress</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ backgroundColor: CHART_SERIES.primary }} /> Other open</span>
-              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ backgroundColor: CHART_SERIES.danger }} /> Overdue</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ backgroundColor: chart.series.warning }} /> In progress</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ backgroundColor: chart.series.primary }} /> Other open</span>
+              <span className="inline-flex items-center gap-1.5"><span className="h-2 w-2 rounded-sm" style={{ backgroundColor: chart.series.danger }} /> Overdue</span>
             </div>
           </div>
         </Card>

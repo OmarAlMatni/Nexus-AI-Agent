@@ -109,64 +109,62 @@ export default function DashboardPage() {
                   </Badge>
                 )}
               </div>
-              <p className="mt-0.5 max-w-2xl text-[11.5px] leading-relaxed text-muted">
+              <p className="mt-0.5 max-w-2xl text-xs leading-relaxed text-muted">
                 Deterministic findings come from the rules engine. AI writes only the plain-language summary from those computed results.
               </p>
             </div>
           </div>
-          <Link href="/reports" className="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-surface px-2.5 text-[11.5px] font-medium text-foreground-2 shadow-card transition hover:border-border-strong hover:bg-surface-2">
-            Full report <ArrowRight className="h-3 w-3" />
+          <Link href="/reports" className="inline-flex h-8 items-center gap-1 rounded-lg border border-border bg-surface px-3 text-xs font-medium text-foreground-2 shadow-card transition hover:border-border-strong hover:bg-surface-2">
+            Full report <ArrowRight className="h-3.5 w-3.5" />
           </Link>
         </div>
 
-        <div className={cn("grid grid-cols-1 gap-0", summaryInsights.length > 0 && "lg:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)]")}>
+        <div className="space-y-4 px-4 py-4 sm:px-5">
           {summaryInsights.length > 0 && (
-            <div className="flex flex-col gap-3 border-b border-border bg-subtle/70 px-4 py-4 sm:px-5 lg:border-b-0 lg:border-r">
+            <section aria-label="AI-generated explanation" className="rounded-lg border border-border bg-subtle/70 p-4">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-primary">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-primary">
                   <Sparkles className="h-3.5 w-3.5" /> AI-generated explanation
                 </span>
                 <SourceBadge source={data.ai_generated ? "ai" : "rules"} short />
               </div>
-              {summaryInsights.map((insight, idx) => {
-                return (
-                  <div key={idx}>
-                    <p className="text-[13px] font-semibold leading-relaxed tracking-[-0.005em] text-foreground">{insight.title}</p>
-                    {insight.evidence && insight.evidence.length > 0 && (
-                      <ul className="mt-2 space-y-1.5">
-                        {insight.evidence.map((ev, i) => (
-                          <li key={i} className="flex gap-2 text-[12px] leading-relaxed text-foreground-2">
-                            <span className="mt-[8px] h-[3px] w-[3px] shrink-0 rounded-full bg-primary/70" />
-                            <span>{ev}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    {insight.recommended_next_step && (
-                      <p className="mt-3 rounded-lg border border-primary/20 bg-surface px-3 py-2 text-[11.5px] leading-relaxed text-foreground-2 shadow-card">
-                        <span className="font-semibold text-foreground">Recommended next step: </span>
-                        {insight.recommended_next_step}
-                      </p>
-                    )}
-                  </div>
-                );
-              })}
-              <div className="mt-auto flex flex-wrap items-center gap-2 pt-1">
-                <Link href="/ai" className="inline-flex items-center gap-1 text-[11.5px] font-medium text-primary hover:underline">
+              {summaryInsights.map((insight, idx) => (
+                <div key={idx} className="mt-3">
+                  <p className="text-[13.5px] font-semibold leading-relaxed tracking-[-0.005em] text-foreground">{insight.title}</p>
+                  {insight.evidence && insight.evidence.length > 0 && (
+                    <ul className="mt-2 grid grid-cols-1 gap-x-6 gap-y-1.5 md:grid-cols-2">
+                      {insight.evidence.map((ev, i) => (
+                        <li key={i} className="flex gap-2 text-[12.5px] leading-relaxed text-foreground-2">
+                          <span className="mt-[8px] h-[3px] w-[3px] shrink-0 rounded-full bg-primary/70" />
+                          <span>{ev}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {insight.recommended_next_step && (
+                    <p className="mt-3 rounded-lg border border-border bg-surface px-3 py-2 text-xs leading-relaxed text-foreground-2 shadow-card">
+                      <span className="font-semibold text-foreground">Recommended next step: </span>
+                      {insight.recommended_next_step}
+                    </p>
+                  )}
+                </div>
+              ))}
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <Link href="/ai" className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline">
                   Ask a follow-up <ArrowRight className="h-3 w-3" />
                 </Link>
-                <span className="text-[10.5px] text-faint">· Summaries never change workspace data</span>
+                <span className="text-[11px] text-muted">· Summaries never change workspace data</span>
               </div>
-            </div>
+            </section>
           )}
 
-          <div className="px-4 py-4 sm:px-5">
+          <section aria-label="Deterministic project findings">
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">Deterministic project findings</span>
+                <span className="text-[11px] font-semibold uppercase tracking-[0.08em] text-muted">Deterministic project findings</span>
                 <SourceBadge source="rules" short />
               </div>
-              {findings.length > 0 && <span className="text-[11px] tabular-nums text-muted">{findings.length} {findings.length === 1 ? "finding" : "findings"}</span>}
+              {findings.length > 0 && <span className="text-xs tabular-nums text-muted">{findings.length} {findings.length === 1 ? "finding" : "findings"}</span>}
             </div>
 
             {findings.length === 0 ? (
@@ -177,14 +175,14 @@ export default function DashboardPage() {
                 className="border-0 bg-transparent py-6"
               />
             ) : (
-              <div className={cn("grid grid-cols-1 gap-2.5", summaryInsights.length === 0 && "md:grid-cols-2")}>
+              <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 xl:grid-cols-3">
                 {findings.map((insight, idx) => {
                   const sev = severityMeta(insight.severity);
                   return (
                     <div
                       key={idx}
                       className={cn(
-                        "rounded-lg border border-border bg-subtle/50 p-3 transition-colors hover:border-border-strong",
+                        "flex flex-col rounded-lg border border-border bg-subtle/50 p-3.5 transition-colors hover:border-border-strong",
                         (insight.severity === "high" || insight.severity === "critical") && "border-l-[3px] border-l-danger",
                         insight.severity === "medium" && "border-l-[3px] border-l-warning"
                       )}
@@ -194,26 +192,26 @@ export default function DashboardPage() {
                           {sev.label}
                         </Badge>
                         {insight.project_name && (
-                          <Link href={`/projects/${insight.project_id}?tab=health`} className="inline-flex min-w-0 items-center gap-1.5 rounded-md bg-surface px-1.5 py-0.5 text-[10.5px] font-medium text-muted transition hover:text-foreground">
+                          <Link href={`/projects/${insight.project_id}?tab=health`} className="inline-flex min-w-0 items-center gap-1.5 rounded-md bg-surface px-1.5 py-0.5 text-[11px] font-medium text-muted transition hover:text-foreground">
                             <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: insight.project_color || "rgb(var(--primary))" }} />
                             <span className="truncate">{insight.project_name}</span>
                             <ChevronRight className="h-3 w-3 shrink-0" />
                           </Link>
                         )}
                       </div>
-                      <p className="mt-2 text-[12.5px] font-semibold leading-snug tracking-[-0.005em] text-foreground">{insight.title}</p>
+                      <p className="mt-2.5 text-[13px] font-semibold leading-snug tracking-[-0.005em] text-foreground">{insight.title}</p>
                       {insight.evidence && insight.evidence.length > 0 && (
-                        <ul className="mt-1.5 space-y-1">
+                        <ul className="mt-2 flex-1 space-y-1">
                           {insight.evidence.map((ev, i) => (
-                            <li key={i} className="flex gap-2 text-[11.5px] leading-relaxed text-muted">
-                              <span className="mt-[7px] h-[3px] w-[3px] shrink-0 rounded-full bg-faint" />
-                              <span>{ev}</span>
+                            <li key={i} className="flex gap-2 text-xs leading-relaxed text-muted">
+                              <span className="mt-[7px] h-[3px] w-[3px] shrink-0 rounded-full bg-muted/50" />
+                              <span className="min-w-0 break-words">{ev}</span>
                             </li>
                           ))}
                         </ul>
                       )}
                       {insight.recommended_next_step && (
-                        <p className="mt-2 rounded-md border border-border/70 bg-surface px-2.5 py-1.5 text-[11.5px] leading-relaxed text-foreground-2">
+                        <p className="mt-2.5 rounded-md border border-border/70 bg-surface px-2.5 py-2 text-xs leading-relaxed text-foreground-2">
                           <span className="font-semibold text-foreground">Next step: </span>
                           {insight.recommended_next_step}
                         </p>
@@ -223,7 +221,7 @@ export default function DashboardPage() {
                 })}
               </div>
             )}
-          </div>
+          </section>
         </div>
       </Card>
 

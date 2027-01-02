@@ -57,6 +57,21 @@ export function initials(name?: string | null): string {
     .join("");
 }
 
+/** Pick a readable ink color for initials on a colored chip or avatar. */
+export function inkForColor(hex?: string | null): string {
+  if (!hex) return "#ffffff";
+  const value = hex.replace("#", "");
+  if (!/^[0-9a-fA-F]{6}$/.test(value)) return "#ffffff";
+  const [r, g, b] = [0, 2, 4].map((i) => {
+    const channel = parseInt(value.slice(i, i + 2), 16) / 255;
+    return channel <= 0.03928 ? channel / 12.92 : Math.pow((channel + 0.055) / 1.055, 2.4);
+  });
+  const luminance = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const vsWhite = 1.05 / (luminance + 0.05);
+  const vsDark = (luminance + 0.05) / 0.0546;
+  return vsDark > vsWhite * 1.05 ? "#0b0d12" : "#ffffff";
+}
+
 export function formatDate(value?: string | null, opts?: { withYear?: boolean }): string {
   if (!value) return "—";
   const d = value.length <= 10 ? new Date(`${value}T00:00:00`) : new Date(value);

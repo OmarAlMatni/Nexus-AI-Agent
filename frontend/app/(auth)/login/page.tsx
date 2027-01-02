@@ -50,8 +50,8 @@ export default function LoginPage() {
 
   return (
     <Card className="p-6 sm:p-8">
-      <h1 className="text-xl font-semibold tracking-[-0.02em]">Sign in to Nexus</h1>
-      <p className="mt-1.5 text-sm text-muted">Manage projects and ask your AI project manager.</p>
+      <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em]">Sign in to Nexus</h1>
+      <p className="mt-1.5 text-[13px] text-muted">Manage projects and ask your AI project manager.</p>
       <form onSubmit={onSubmit} className="mt-6 space-y-4" noValidate>
         <Field label="Email" htmlFor="email" error={errors.email}>
           <Input id="email" type="email" autoComplete="email" placeholder="you@company.com" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={!!errors.email} />

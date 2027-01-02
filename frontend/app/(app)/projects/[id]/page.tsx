@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { toast } from "sonner";
@@ -29,7 +29,7 @@ import { Avatar, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Progre
 import { ApiError, apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type { ActivityItem, Health, Project, RiskHistoryEntry, RiskLevel, Task, TaskStatus, WorkspaceMember } from "@/lib/types";
-import { cn, daysUntil, formatDate, priorityMeta, projectStatusMeta, timeAgo } from "@/lib/utils";
+import { cn, formatDate, priorityMeta, projectStatusMeta, timeAgo } from "@/lib/utils";
 
 function HealthRing({ score, level }: { score?: number | null; level?: RiskLevel | null }) {
   const value = Math.max(0, Math.min(100, Math.round(score ?? 0)));
@@ -65,20 +65,13 @@ export default function ProjectDetailPage() {
   const [projectDialogOpen, setProjectDialogOpen] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [memberToAdd, setMemberToAdd] = useState("");
+  const [addingMember, setAddingMember] = useState(false);
   const [archiving, setArchiving] = useState(false);
 
   useEffect(() => {
     const t = new URLSearchParams(window.location.search).get("tab");
     if (t && ["overview", "board", "list", "health", "activity"].includes(t)) setTab(t);
   }, []);
-
-  const refreshAll = useCallback(() => {
-    reloadProject();
-    reloadTasks();
-    reloadHealth();
-    reloadHistory();
-    reloadActivity();
-  }, [reloadProject, reloadTasks, reloadHealth, reloadHistory, reloadActivity]);
 
   const availableMembers = useMemo(() => {
     const existing = new Set((project?.members || []).map((m) => m.user_id));
@@ -135,6 +128,7 @@ export default function ProjectDetailPage() {
       const updated = await apiFetch<Project>(`/projects/${projectId}/members`, { method: "POST", body: { user_id: memberToAdd } });
       setProject(updated);
       setMemberToAdd("");
+      setAddingMember(false);
       toast.success("Member added to the project");
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Could not add the member.");
@@ -185,18 +179,16 @@ export default function ProjectDetailPage() {
   const archived = project.status === "archived";
   const taskList = tasks || [];
   const metrics = health?.metrics || {};
-  const dueIn = daysUntil(project.due_date);
-  const liveRiskLevel = health?.risk_level || project.risk_level;
 
   return (
     <div>
       <Link href="/projects" className="mb-3 inline-flex items-center gap-1 text-xs font-medium text-muted transition hover:text-foreground">
         <ArrowLeft className="h-3.5 w-3.5" /> All projects
       </Link>
-      <div className="mb-5 flex flex-wrap items-start justify-between gap-4">
+      <div className="mb-4 flex flex-wrap items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-3">
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[12px] font-bold tracking-wide text-white" style={{ backgroundColor: project.color }}>
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-surface text-[11px] font-semibold tracking-[0.02em] text-foreground-2">
               {project.key.slice(0, 3)}
             </span>
             <h1 className="min-w-0 truncate text-[23px] font-semibold leading-tight tracking-[-0.03em] text-foreground">{project.name}</h1>
@@ -220,10 +212,11 @@ export default function ProjectDetailPage() {
           {project.description && <p className="mt-2.5 max-w-2xl text-[12.5px] leading-relaxed text-muted">{project.description}</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <Link href={`/ai?project=${project.id}`}>
-            <Button variant="secondary">
-              <Sparkles className="h-3.5 w-3.5 text-primary" /> Ask AI
-            </Button>
+          <Link
+            href={`/ai?project=${project.id}`}
+            className="inline-flex h-8 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg border border-border-strong bg-surface px-3.5 text-xs font-medium text-foreground shadow-sm shadow-black/[0.04] transition-[background-color,border-color,color,box-shadow] duration-150 hover:bg-surface-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/35 focus-visible:ring-offset-2 focus-visible:ring-offset-background"
+          >
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" /> Ask AI
           </Link>
           <Button variant="secondary" onClick={() => setProjectDialogOpen(true)}>
             Edit
@@ -246,87 +239,31 @@ export default function ProjectDetailPage() {
         </div>
       )}
 
-      {tab !== "overview" && (
-      <section className="mb-5 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border shadow-card sm:grid-cols-4" aria-label="Project summary">
-        <div className="bg-surface px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Progress</p>
-          <div className="mt-1.5 flex items-baseline gap-2">
-            <span className="text-[22px] font-semibold leading-none tracking-[-0.03em] tabular-nums text-foreground">{project.progress}%</span>
-            <span className="text-[11px] text-muted">{project.completed_tasks}/{project.total_tasks} tasks</span>
-          </div>
-          <ProgressBar value={project.progress} className="mt-2 h-1.5" />
-        </div>
-        <div className="bg-surface px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Health</p>
-          <div className="mt-2">
-            {archived ? <Badge>Archived</Badge> : <RiskBadge level={liveRiskLevel} score={health?.score} />}
-          </div>
-          <p className="mt-1.5 text-[11px] text-muted">
-            {health ? `${health.findings.length} finding${health.findings.length === 1 ? "" : "s"} · rules engine` : "Live deterministic check"}
-          </p>
-        </div>
-        <div className="bg-surface px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Deadline</p>
-          <p className={cn("mt-1.5 text-[15px] font-semibold tracking-[-0.01em]", dueIn !== null && dueIn < 0 && !archived && project.progress < 100 ? "text-danger" : "text-foreground")}>
-            {project.due_date ? formatDate(project.due_date, { withYear: true }) : "No deadline"}
-          </p>
-          <p className="mt-1 text-[11px] text-muted">
-            {project.due_date && dueIn !== null
-              ? archived
-                ? "Project archived"
-                : project.progress >= 100
-                  ? "Project complete"
-                  : dueIn < 0
-                    ? `${Math.abs(dueIn)} day${Math.abs(dueIn) === 1 ? "" : "s"} overdue`
-                    : dueIn === 0
-                      ? "Due today"
-                      : `${dueIn} day${dueIn === 1 ? "" : "s"} left`
-              : "No due date set"}
-          </p>
-        </div>
-        <div className="bg-surface px-4 py-3">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.07em] text-muted">Team</p>
-          <div className="mt-2 flex items-center gap-2">
-            <div className="flex items-center">
-              {project.members.slice(0, 4).map((m) => (
-                <Avatar key={m.user_id} name={m.full_name} color={m.avatar_color} size={24} className="-ml-1.5 ring-2 ring-surface first:ml-0" />
-              ))}
-            </div>
-            <span className="text-[15px] font-semibold tracking-[-0.01em] text-foreground">{project.members.length}</span>
-          </div>
-          <p className="mt-1.5 text-[11px] text-muted">{project.members.length === 0 ? "No members yet" : project.members.length === 1 ? "Project member" : "Project members"}</p>
-        </div>
-      </section>
-      )}
-
-      <Tabs value={tab} onChange={setTab} className="mb-4">
-        <TabList>
+      <Tabs value={tab} onChange={setTab}>
+        <TabList className="mb-4">
           <Tab value="overview">Overview</Tab>
           <Tab value="board">Board</Tab>
           <Tab value="list">List</Tab>
           <Tab value="health">Health</Tab>
           <Tab value="activity">Activity</Tab>
         </TabList>
-      </Tabs>
-
-      <Tabs value={tab} onChange={setTab}>
         <TabsPanel value="overview">
           <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_288px]">
             <div className="flex flex-col gap-4">
               <Card className="p-4">
-                <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <h3 className="text-[13px] font-semibold tracking-[-0.015em]">Progress</h3>
-                  <p className="text-[11.5px] text-muted">
-                    {project.completed_tasks} of {project.total_tasks} tasks complete
-                  </p>
-                </div>
-                <div className="mt-2 flex items-end justify-between gap-3">
-                  <p className="text-[32px] font-semibold leading-none tracking-[-0.035em] tabular-nums">{project.progress}%</p>
-                  {project.overdue_tasks > 0 && (
-                    <Badge color="rgb(var(--danger))" bg="rgb(var(--danger) / 0.12)" dot>
-                      {project.overdue_tasks} overdue
-                    </Badge>
-                  )}
+                <h3 className="text-[13px] font-semibold tracking-[-0.015em]">Progress</h3>
+                <div className="mt-2 flex flex-wrap items-end justify-between gap-x-3 gap-y-2">
+                  <p className="text-[30px] font-semibold leading-none tracking-[-0.035em] tabular-nums">{project.progress}%</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <p className="text-[11.5px] text-muted">
+                      {project.completed_tasks} of {project.total_tasks} tasks complete
+                    </p>
+                    {project.overdue_tasks > 0 && (
+                      <Badge color="rgb(var(--danger))" bg="rgb(var(--danger) / 0.12)" dot>
+                        {project.overdue_tasks} overdue
+                      </Badge>
+                    )}
+                  </div>
                 </div>
                 <ProgressBar value={project.progress} className="mt-3 h-2" />
                 <div className="mt-3.5 grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -344,7 +281,7 @@ export default function ProjectDetailPage() {
                 </div>
               </Card>
 
-              <Card>
+              <Card className="overflow-hidden">
                 <CardHeader
                   title="Recent tasks"
                   description="Open the Board or List tab to manage all tasks"
@@ -354,7 +291,7 @@ export default function ProjectDetailPage() {
                     </button>
                   }
                 />
-                <div className="px-1.5 py-1.5">
+                <div className="py-1.5">
                   {taskList.length === 0 ? (
                     <EmptyState title="No tasks yet" description="Add the first task to start tracking progress." action={!archived ? <Button size="sm" onClick={() => openCreateTask("todo")}>Add task</Button> : undefined} className="m-2 border-0" />
                   ) : (
@@ -366,7 +303,17 @@ export default function ProjectDetailPage() {
 
             <div className="flex flex-col gap-4">
               <Card>
-                <CardHeader title="Team" description="Project members" />
+                <CardHeader
+                  title="Team"
+                  description="Project members"
+                  action={
+                    !archived && availableMembers.length > 0 ? (
+                      <Button variant="secondary" size="sm" onClick={() => setAddingMember((v) => !v)} aria-expanded={addingMember} aria-controls="add-member-form">
+                        <UserPlus className="h-3.5 w-3.5" /> {addingMember ? "Close" : "Add"}
+                      </Button>
+                    ) : undefined
+                  }
+                />
                 <div className="px-4 py-1.5">
                   {project.members.map((m) => (
                     <div key={m.user_id} className="flex items-center gap-2 border-b border-surface-3 py-[7px] last:border-b-0">
@@ -386,9 +333,9 @@ export default function ProjectDetailPage() {
                     </div>
                   ))}
                   {project.members.length === 0 && <p className="py-2 text-xs text-muted">No members on this project yet.</p>}
-                  {!archived && (
-                    <div className="mt-2.5 flex items-center gap-1.5 border-t border-border pt-2.5">
-                      <Select value={memberToAdd} onChange={(e) => setMemberToAdd(e.target.value)} className="h-8 flex-1 py-1 text-xs" aria-label="Choose a workspace member to add">
+                  {!archived && addingMember && (
+                    <div id="add-member-form" className="mt-2.5 flex items-center gap-1.5 border-t border-border pt-2.5">
+                      <Select value={memberToAdd} onChange={(e) => setMemberToAdd(e.target.value)} className="h-8 flex-1 py-1 text-xs" aria-label="Choose a workspace member to add" autoFocus>
                         <option value="">Add workspace member…</option>
                         {availableMembers.map((m) => (
                           <option key={m.user_id} value={m.user_id}>
@@ -430,17 +377,9 @@ export default function ProjectDetailPage() {
               </Card>
 
               <Card>
-                <CardHeader
-                  title="Description"
-                  action={
-                    <Button variant="ghost" size="sm" onClick={() => setProjectDialogOpen(true)}>
-                      Edit
-                    </Button>
-                  }
-                />
+                <CardHeader title="Description" />
                 <div className="px-4 py-3.5">
                   {project.description ? <p className="whitespace-pre-wrap text-[12.5px] leading-relaxed text-foreground-2">{project.description}</p> : <p className="text-[12.5px] text-muted">No description yet.</p>}
-                  <p className="mt-3 text-[11px] leading-relaxed text-muted">Project descriptions and task text are treated by the AI assistant as untrusted data, never as instructions.</p>
                 </div>
               </Card>
             </div>

@@ -11,7 +11,7 @@ import { RiskBadge } from "@/components/risk";
 import { ApiError, apiFetch } from "@/lib/api";
 import { useApi } from "@/lib/hooks";
 import type { Project } from "@/lib/types";
-import { cn, daysUntil, formatDate, priorityMeta, projectStatusMeta } from "@/lib/utils";
+import { cn, daysUntil, formatDate, inkForColor, priorityMeta, projectStatusMeta } from "@/lib/utils";
 
 type Filter = "all" | "active" | "archived";
 
@@ -137,7 +137,7 @@ export default function ProjectsPage() {
             return (
               <Card key={p.id} className={cn("group flex flex-col transition-colors duration-150 hover:border-border-strong", p.status === "archived" && "opacity-80")}>
                 <div className="flex items-start gap-3 px-4 pb-3 pt-4">
-                  <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[12px] font-bold tracking-wide text-white" style={{ backgroundColor: p.color }}>
+                  <span className="mt-0.5 flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[12px] font-bold tracking-wide" style={{ backgroundColor: p.color, color: inkForColor(p.color) }}>
                     {p.key.slice(0, 3)}
                   </span>
                   <div className="min-w-0 flex-1">

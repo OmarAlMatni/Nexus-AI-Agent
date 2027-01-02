@@ -40,7 +40,7 @@ export function ActivityFeed({ items, compact = false }: { items: ActivityItem[]
           <li key={item.id} className="flex items-start gap-2.5 border-b border-border/70 py-2 text-xs text-foreground-2 last:border-b-0">
             <Avatar name={item.actor_name || "Nexus AI"} color={item.actor_color || "rgb(var(--primary))"} size={20} />
             <span className="min-w-0 flex-1 leading-snug">{item.summary}</span>
-            <span className="shrink-0 whitespace-nowrap pl-3 text-[10.5px] text-faint" title={item.action}>
+            <span className="shrink-0 whitespace-nowrap pl-3 text-[11px] text-muted" title={item.action}>
               {timeAgo(item.created_at)}
             </span>
           </li>
@@ -67,7 +67,7 @@ export function ActivityFeed({ items, compact = false }: { items: ActivityItem[]
         <section key={group.key}>
           <div className="mb-2 flex items-center gap-2">
             <h3 className="text-[10.5px] font-semibold uppercase tracking-[0.08em] text-muted">{group.label}</h3>
-            <span className="text-[10.5px] tabular-nums text-faint">{group.items.length}</span>
+            <span className="text-[11px] tabular-nums text-muted">{group.items.length}</span>
           </div>
           <ol className="ml-2.5 space-y-0 border-l border-border pl-5">
             {group.items.map((item) => {
@@ -88,10 +88,10 @@ export function ActivityFeed({ items, compact = false }: { items: ActivityItem[]
                       <span className="inline-flex items-center gap-1.5">
                         <Avatar name={item.actor_name || "Nexus AI"} color={item.actor_color || "rgb(var(--primary))"} size={16} />
                         <span className="font-medium text-foreground-2">{item.actor_name || "Nexus AI"}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>{timeAgo(item.created_at)}</span>
                       </span>
-                      <span aria-hidden="true">·</span>
-                      <span>{timeAgo(item.created_at)}</span>
-                      <span aria-hidden="true">·</span>
+                      <span aria-hidden="true" className="hidden sm:inline">·</span>
                       <span className="rounded bg-surface-2 px-1.5 py-px font-mono text-[9.5px] capitalize text-muted" title={item.action}>
                         {humanizeAction(item.action)}
                       </span>

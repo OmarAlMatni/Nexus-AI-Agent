@@ -183,7 +183,7 @@ export default function NotificationsPage() {
                           {!read && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-label="Unread" />}
                         </div>
                         <p className="mt-0.5 text-xs leading-relaxed text-muted">{item.message}</p>
-                        <p className="mt-1 text-[11px] text-muted/80">{timeAgo(item.created_at)}</p>
+                        <p className="mt-1 text-[11px] text-muted">{timeAgo(item.created_at)}</p>
                       </div>
                     </Link>
                   </li>

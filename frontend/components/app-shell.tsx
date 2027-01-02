@@ -122,12 +122,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const sidebar = (
     <div className="flex h-full flex-col">
-      <div className="flex items-center justify-between px-4 pb-3.5 pt-4">
+      <div className="flex items-center justify-between px-4 pb-4 pt-5">
         <Link href="/dashboard" className="flex items-center gap-2.5" onClick={() => setMobileOpen(false)}>
-          <Logo size={28} />
+          <Logo size={30} />
           <span className="leading-none">
             <span className="block text-[15px] font-semibold tracking-[-0.02em] text-foreground">Nexus</span>
-            <span className="mt-0.5 block text-[10px] text-muted">AI Project Intelligence</span>
+            <span className="mt-1 block text-[10.5px] text-muted">AI Project Intelligence</span>
           </span>
         </Link>
         <button className="rounded-md p-1.5 text-muted hover:bg-surface-2 lg:hidden" onClick={() => setMobileOpen(false)} aria-label="Close navigation">
@@ -135,17 +135,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </button>
       </div>
 
-      <div className="px-2.5 pb-3">
+      <div className="px-2.5 pb-4">
         <Dropdown
           width="w-64"
           trigger={
-            <span className="flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-2 py-1.5 text-left transition-colors hover:border-border-strong">
+            <span className="flex w-full items-center gap-2 rounded-lg border border-border bg-surface px-2.5 py-2 text-left shadow-card transition-colors hover:border-border-strong">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-border bg-surface-2 text-[11px] font-semibold text-foreground-2">
                 {(activeWorkspace?.name || "N").slice(0, 1).toUpperCase()}
               </span>
               <ChevronTrigger>
                 <span className="block truncate text-xs font-medium text-foreground">{activeWorkspace?.name || "Workspace"}</span>
-                <span className="block truncate text-[10px] text-muted">
+                <span className="block truncate text-[10.5px] text-muted">
                   {workspaces.length} workspace{workspaces.length === 1 ? "" : "s"}
                 </span>
               </ChevronTrigger>
@@ -171,7 +171,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         />
       </div>
 
-      <p className="px-4 pb-1.5 pt-1 text-[10px] font-semibold uppercase tracking-[0.09em] text-faint">Workspace</p>
+      <p className="px-4 pb-2 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-muted">Workspace</p>
       <nav className="flex flex-1 flex-col gap-0.5 overflow-y-auto px-2" aria-label="Main navigation">
         {NAV.map((item) => {
           const Icon = item.icon;
@@ -203,18 +203,18 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         })}
       </nav>
 
-      <div className="border-t border-border px-3 py-2.5">
+      <div className="border-t border-border px-3 py-3">
         <div className="flex items-center gap-1.5">
           <div className="min-w-0 flex-1">
             <Dropdown
               align="left"
               width="w-64"
               trigger={
-                <span className="flex w-full items-center gap-2 rounded-lg px-1 py-1 text-left transition-colors hover:bg-surface-2">
-                  <Avatar name={user?.full_name} color={user?.avatar_color} size={26} />
+                <span className="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left transition-colors hover:bg-surface-2">
+                  <Avatar name={user?.full_name} color={user?.avatar_color} size={28} />
                   <span className="min-w-0 flex-1 text-left">
                     <span className="block truncate text-xs font-medium text-foreground">{user?.full_name}</span>
-                    <span className="block truncate text-[10px] text-muted">{user?.email}</span>
+                    <span className="block truncate text-[10.5px] text-muted">{user?.email}</span>
                   </span>
                 </span>
               }
@@ -236,7 +236,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <button
             type="button"
             onClick={logout}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors duration-150 hover:border-border-strong hover:text-danger"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors duration-150 hover:border-border-strong hover:bg-surface-2 hover:text-danger"
             aria-label="Sign out"
             title="Sign out"
           >
@@ -250,7 +250,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <div className="min-h-screen">
       {/* Desktop sidebar */}
-      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[232px] border-r border-border bg-subtle lg:block">{sidebar}</aside>
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-[240px] border-r border-border bg-subtle lg:block">{sidebar}</aside>
 
       {/* Mobile drawer */}
       {mobileOpen && (
@@ -261,7 +261,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )}
 
       {/* Top bar */}
-      <header className="fixed inset-x-0 top-0 z-20 flex h-[54px] items-center gap-2.5 border-b border-border bg-background/95 px-4 backdrop-blur-sm sm:px-6 lg:left-[232px] lg:px-8">
+      <header className="fixed inset-x-0 top-0 z-20 flex h-14 items-center gap-2.5 border-b border-border bg-background/85 px-4 backdrop-blur-md sm:px-6 lg:left-[240px] lg:px-8">
         <button onClick={() => setMobileOpen(true)} className="rounded-md p-1.5 text-muted hover:bg-surface-2 hover:text-foreground lg:hidden" aria-label="Open navigation">
           <Menu className="h-[18px] w-[18px]" />
         </button>
@@ -272,7 +272,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-xs text-muted lg:flex">
           {crumbs.map((c, i) => (
             <span key={i} className="flex min-w-0 items-center gap-1.5">
-              {i > 0 && <span className="text-faint">/</span>}
+              {i > 0 && <span className="text-muted/60">/</span>}
               <span className={cn("truncate", c.last ? "font-medium text-foreground" : "text-muted")}>{c.label}</span>
             </span>
           ))}
@@ -283,29 +283,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             href="/notifications"
             aria-label={`Notifications, ${unreadCount} unread, ${pendingCount} pending approvals`}
             title={pendingCount > 0 ? `Notifications · ${pendingCount} pending approval${pendingCount === 1 ? "" : "s"}` : "Notifications"}
-            className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors duration-150 hover:border-border-strong hover:text-foreground"
+            className="relative inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border bg-surface text-muted transition-colors duration-150 hover:border-border-strong hover:bg-surface-2 hover:text-foreground"
           >
             <Bell className="h-[15px] w-[15px]" />
             {unreadCount > 0 && (
-              <span className="absolute -right-1.5 -top-1.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full border-2 border-background bg-danger px-0.5 text-[9px] font-semibold leading-none text-white">
+              <span className="absolute -right-1.5 -top-1.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full border-2 border-background bg-danger px-0.5 text-[9px] font-semibold leading-none text-on-accent">
                 {unreadCount > 9 ? "9+" : unreadCount}
               </span>
             )}
             {pendingCount > 0 && (
               <span
-                className="absolute -bottom-1.5 -left-1.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full border-2 border-background bg-warning px-0.5 text-[9px] font-semibold leading-none text-white"
+                className="absolute -bottom-1.5 -left-1.5 flex h-[15px] min-w-[15px] items-center justify-center rounded-full border-2 border-background bg-warning px-0.5 text-[9px] font-semibold leading-none text-on-accent"
                 title={`${pendingCount} pending approval${pendingCount === 1 ? "" : "s"}`}
               >
                 {pendingCount > 9 ? "9+" : pendingCount}
               </span>
             )}
           </Link>
-          <Avatar name={user?.full_name} color={user?.avatar_color} size={26} />
+          <Avatar name={user?.full_name} color={user?.avatar_color} size={28} />
         </span>
       </header>
 
-      <div className="pt-[54px] lg:pl-[232px]">
-        <main className="mx-auto w-full max-w-[1360px] px-4 pb-10 pt-7 sm:px-6 lg:px-8">{children}</main>
+      <div className="pt-14 lg:pl-[240px]">
+        <main className="mx-auto w-full max-w-[1360px] px-4 pb-12 pt-8 sm:px-6 lg:px-8">{children}</main>
       </div>
 
       <Dialog

@@ -51,8 +51,8 @@ export default function SignupPage() {
 
   return (
     <Card className="p-6 sm:p-8">
-      <h1 className="text-xl font-semibold tracking-[-0.02em]">Create your workspace</h1>
-      <p className="mt-1.5 text-sm text-muted">Start managing projects with an AI project manager.</p>
+      <h1 className="text-[22px] font-semibold leading-tight tracking-[-0.025em]">Create your workspace</h1>
+      <p className="mt-1.5 text-[13px] text-muted">Start managing projects with an AI project manager.</p>
       <form onSubmit={onSubmit} className="mt-6 space-y-4" noValidate>
         <Field label="Full name" htmlFor="name" error={errors.full_name}>
           <Input id="name" autoComplete="name" placeholder="Dana Morgan" value={form.full_name} onChange={(e) => update("full_name", e.target.value)} />
