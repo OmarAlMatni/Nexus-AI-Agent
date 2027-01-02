@@ -272,7 +272,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <nav aria-label="Breadcrumb" className="hidden min-w-0 items-center gap-1.5 text-xs text-muted lg:flex">
           {crumbs.map((c, i) => (
             <span key={i} className="flex min-w-0 items-center gap-1.5">
-              {i > 0 && <span className="text-muted/60">/</span>}
+              {i > 0 && <span aria-hidden="true" className="text-muted">/</span>}
               <span className={cn("truncate", c.last ? "font-medium text-foreground" : "text-muted")}>{c.label}</span>
             </span>
           ))}

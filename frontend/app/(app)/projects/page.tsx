@@ -99,7 +99,7 @@ export default function ProjectsPage() {
               )}
             >
               {f === "active" ? "Active" : f === "archived" ? "Archived" : "All"}
-              <span className={cn("rounded px-1 py-px text-[10px] tabular-nums", filter === f ? "bg-primary/15 font-semibold" : "bg-surface-2")}>{counts[f]}</span>
+              <span className={cn("rounded px-1 py-px text-[10px] tabular-nums", filter === f ? "bg-primary/15 font-semibold text-foreground" : "bg-surface-2")}>{counts[f]}</span>
             </button>
           ))}
         </div>
